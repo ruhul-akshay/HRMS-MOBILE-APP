@@ -1,0 +1,115 @@
+import 'dotenv/config';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import rateLimit from 'express-rate-limit';
+import connectDB from './config/db.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import routes from './routes/index.js';
+import { startScheduler } from './services/scheduler.js';
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+const isDev = process.env.NODE_ENV !== 'production';
+
+// ─── Security: CORS with explicit allowed origins ─────────────────────────────
+const allowedOrigins = (
+  process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://localhost:5002,http://localhost:5000,http://localhost:3000,http://localhost:19006'
+).split(',').map(o => o.trim()).filter(Boolean);
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow same-origin requests (no Origin header) and configured origins
+    if (!origin || allowedOrigins.includes(origin) || (isDev && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
+      callback(null, true);
+    } else {
+      callback(new Error(`CORS: Origin "${origin}" is not in the allowed list`));
+    }
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+}));
+
+// ─── Security headers ─────────────────────────────────────────────────────────
+app.use(helmet());
+
+// ─── Body parsers ─────────────────────────────────────────────────────────────
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// ─── Logging ──────────────────────────────────────────────────────────────────
+app.use(morgan(isDev ? 'dev' : 'combined'));
+
+// ─── Rate limiting ────────────────────────────────────────────────────────────
+// Global: 200 requests per 15 min window (5000 in dev/test)
+app.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDev ? 5000 : 200,
+  message: { success: false, message: 'Too many requests. Please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+}));
+
+// Auth-specific: 10 attempts per 15 min in prod (1000 in dev/test)
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: isDev ? 1000 : 10,
+  message: { success: false, message: 'Too many authentication attempts. Please wait 15 minutes and try again.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use('/api/v1/auth/login',    authLimiter);
+app.use('/api/v1/auth/refresh',  authLimiter);
+app.use('/api/v1/password-reset', authLimiter);
+
+// ─── API routes ───────────────────────────────────────────────────────────────
+app.use('/api/v1', routes);
+
+// ─── Health check ─────────────────────────────────────────────────────────────
+app.get('/api/health', (req, res) => {
+  const mongoose = res.app.get('mongoose');
+  res.status(200).json({
+    status: 'ok',
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || 'development',
+    version: '1.0.0',
+    uptime: Math.floor(process.uptime()) + 's',
+  });
+});
+
+// ─── 404 catch-all ────────────────────────────────────────────────────────────
+app.use('*', (req, res) =>
+  res.status(404).json({ success: false, message: `API route not found: ${req.method} ${req.originalUrl}` })
+);
+
+// ─── Centralized error handler ────────────────────────────────────────────────
+app.use(errorHandler);
+
+// ─── Start server ─────────────────────────────────────────────────────────────
+connectDB().then(() => {
+  const server = app.listen(PORT, () => {
+    console.log(`[Server] ✓ Running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
+    console.log(`[Server] ✓ Allowed CORS origins: ${allowedOrigins.join(', ')}`);
+    console.log(`[Server] ✓ Email delivery: ${process.env.EMAIL_ENABLED === 'true' ? 'ENABLED' : 'DISABLED (set EMAIL_ENABLED=true to enable)'}`);
+  });
+
+  startScheduler();
+
+  process.on('unhandledRejection', (err) => {
+    console.error(`[Server] Unhandled Rejection: ${err.message}`);
+    server.close(() => process.exit(1));
+  });
+
+  process.on('SIGTERM', () => {
+    console.log('[Server] SIGTERM received. Shutting down gracefully.');
+    server.close(() => process.exit(0));
+  });
+
+  process.on('SIGINT', () => {
+    console.log('[Server] SIGINT received. Shutting down gracefully.');
+    server.close(() => process.exit(0));
+  });
+});

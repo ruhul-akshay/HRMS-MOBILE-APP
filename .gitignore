@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Environment variables (keep example templates)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Build outputs & caches
+dist/
+build/
+web-build/
+.expo/
+.metro-health-check*
+*.tsbuildinfo
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Native / Mobile signing & generated artifacts
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# OS & Editor files
+.DS_Store
+.vscode/
+.idea/
+.claude/
