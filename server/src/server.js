@@ -4,7 +4,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
-import connectDB from './config/db.js';
+import mongoose from 'mongoose';
+import connectDB, { getDbStatus } from './config/db.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import routes from './routes/index.js';
 import { startScheduler } from './services/scheduler.js';
@@ -66,20 +67,41 @@ app.use('/api/v1/auth/login',    authLimiter);
 app.use('/api/v1/auth/refresh',  authLimiter);
 app.use('/api/v1/password-reset', authLimiter);
 
-// ─── API routes ───────────────────────────────────────────────────────────────
-app.use('/api/v1', routes);
+// ─── Root & Health check ──────────────────────────────────────────────────────
+app.get('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    status: 'ok',
+    service: 'HRMS Backend API',
+    timestamp: new Date().toISOString(),
+    environment: process.env.NODE_ENV || 'development',
+    db: getDbStatus(),
+  });
+});
 
-// ─── Health check ─────────────────────────────────────────────────────────────
 app.get('/api/health', (req, res) => {
-  const mongoose = res.app.get('mongoose');
   res.status(200).json({
     status: 'ok',
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || 'development',
     version: '1.0.0',
     uptime: Math.floor(process.uptime()) + 's',
+    db: getDbStatus(),
   });
 });
+
+// ─── API routes ───────────────────────────────────────────────────────────────
+app.use('/api/v1', (req, res, next) => {
+  const db = getDbStatus();
+  if (!db.connected) {
+    return res.status(503).json({
+      success: false,
+      message: `Database unavailable: ${db.error || db.state}`,
+      data: null,
+    });
+  }
+  next();
+}, routes);
 
 // ─── 404 catch-all ────────────────────────────────────────────────────────────
 app.use('*', (req, res) =>
@@ -90,27 +112,28 @@ app.use('*', (req, res) =>
 app.use(errorHandler);
 
 // ─── Start server ─────────────────────────────────────────────────────────────
-connectDB().then(() => {
-  const server = app.listen(PORT, '0.0.0.0', () => {
-    console.log(`[Server] ✓ Running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
-    console.log(`[Server] ✓ Allowed CORS origins: ${allowedOrigins.join(', ')}`);
-    console.log(`[Server] ✓ Email delivery: ${process.env.EMAIL_ENABLED === 'true' ? 'ENABLED' : 'DISABLED (set EMAIL_ENABLED=true to enable)'}`);
-  });
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`[Server] ✓ Running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
+  console.log(`[Server] ✓ Allowed CORS origins: ${allowedOrigins.join(', ')}`);
+  console.log(`[Server] ✓ Email delivery: ${process.env.EMAIL_ENABLED === 'true' ? 'ENABLED' : 'DISABLED (set EMAIL_ENABLED=true to enable)'}`);
+});
 
+mongoose.connection.once('connected', () => {
   startScheduler();
+});
 
-  process.on('unhandledRejection', (err) => {
-    console.error(`[Server] Unhandled Rejection: ${err.message}`);
-    server.close(() => process.exit(1));
-  });
+connectDB();
 
-  process.on('SIGTERM', () => {
-    console.log('[Server] SIGTERM received. Shutting down gracefully.');
-    server.close(() => process.exit(0));
-  });
+process.on('unhandledRejection', (err) => {
+  console.error(`[Server] Unhandled Rejection: ${err.message}`);
+});
 
-  process.on('SIGINT', () => {
-    console.log('[Server] SIGINT received. Shutting down gracefully.');
-    server.close(() => process.exit(0));
-  });
+process.on('SIGTERM', () => {
+  console.log('[Server] SIGTERM received. Shutting down gracefully.');
+  server.close(() => process.exit(0));
+});
+
+process.on('SIGINT', () => {
+  console.log('[Server] SIGINT received. Shutting down gracefully.');
+  server.close(() => process.exit(0));
 });
