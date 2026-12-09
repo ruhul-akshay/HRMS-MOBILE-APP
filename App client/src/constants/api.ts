@@ -1,28 +1,12 @@
-import { Platform } from 'react-native';
-import Constants from 'expo-constants';
+const DEFAULT_API_URL = 'https://hrms-hrms-server.gtm47p.easypanel.host/api/v1';
 
 const getBaseUrl = () => {
-  // 1. Dynamic host IP from Expo Metro bundler for physical devices & simulators
-  const host = Constants.expoConfig?.hostUri?.split(':')[0];
-  if (host && host !== 'localhost' && host !== '127.0.0.1') {
-    return `http://${host}:5002/api/v1`;
+  const envUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, '');
   }
 
-  // 2. Explicit environment variable (if not localhost on real devices)
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    const envUrl = process.env.EXPO_PUBLIC_API_URL;
-    if (Platform.OS === 'web' || !envUrl.includes('localhost')) {
-      return envUrl;
-    }
-  }
-
-  // 3. Android emulator loopback
-  if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:5002/api/v1';
-  }
-
-  // 4. Fallback to Mac LAN IP for physical iPhones
-  return 'http://192.168.1.16:5002/api/v1';
+  return DEFAULT_API_URL;
 };
 
 export const API_BASE_URL = getBaseUrl();

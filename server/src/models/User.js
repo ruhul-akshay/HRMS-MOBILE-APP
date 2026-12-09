@@ -95,9 +95,9 @@ const userSchema = new mongoose.Schema({
   refreshToken: { type: String, select: false }
 }, { timestamps: true });
 
-userSchema.pre('save', async function(next) {
+userSchema.pre('save', async function() {
   if (!this.isModified('password')) {
-    next();
+    return;
   }
   const salt = await bcrypt.genSalt(10);
   this.password = await bcrypt.hash(this.password, salt);
@@ -111,13 +111,13 @@ userSchema.methods.getSignedJwtToken = function() {
   return jwt.sign(
     { id: this._id, role: this.role, companyId: this.companyId },
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRE }
+    { expiresIn: process.env.JWT_EXPIRE || '1d' }
   );
 };
 
 userSchema.methods.getRefreshToken = function() {
   return jwt.sign({ id: this._id }, process.env.JWT_REFRESH_SECRET, {
-    expiresIn: process.env.JWT_REFRESH_EXPIRE
+    expiresIn: process.env.JWT_REFRESH_EXPIRE || '7d'
   });
 };
 

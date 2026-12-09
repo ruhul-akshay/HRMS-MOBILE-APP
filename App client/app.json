@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "hrms_mmobile-app",
+    "name": "Akshay Hrms",
     "slug": "hrms_mmobile-app",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -12,12 +12,13 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.ruhul_sde.hrms_mmobileapp"
     },
     "web": {
       "output": "single",
@@ -33,7 +34,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#ffffff",
           "dark": {
-            "backgroundColor": "#000000"
+            "image": "./assets/images/splash-icon-dark.png",
+            "backgroundColor": "#0F172A"
           }
         }
       ],
@@ -46,6 +48,16 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "bb3614be-ee2f-427a-8eda-b9a068b5534d"
+      }
     }
   }
 }

@@ -29,7 +29,12 @@ export const errorHandler = (err, req, res, next) => {
     error = new ApiError(401, message);
   }
   
-  res.status(error.statusCode || 500).json({
+  const statusCode = error.statusCode || 500;
+  if (statusCode >= 500) {
+    console.error('[ErrorHandler]', err);
+  }
+
+  res.status(statusCode).json({
     success: false,
     message: error.message || 'Server Error',
     data: null

@@ -10,6 +10,7 @@ import routes from './routes/index.js';
 import { startScheduler } from './services/scheduler.js';
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const isDev = process.env.NODE_ENV !== 'production';
 
@@ -90,7 +91,7 @@ app.use(errorHandler);
 
 // ─── Start server ─────────────────────────────────────────────────────────────
 connectDB().then(() => {
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Server] ✓ Running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
     console.log(`[Server] ✓ Allowed CORS origins: ${allowedOrigins.join(', ')}`);
     console.log(`[Server] ✓ Email delivery: ${process.env.EMAIL_ENABLED === 'true' ? 'ENABLED' : 'DISABLED (set EMAIL_ENABLED=true to enable)'}`);
