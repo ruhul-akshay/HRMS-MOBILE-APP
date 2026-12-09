@@ -15,24 +15,16 @@ app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const isDev = process.env.NODE_ENV !== 'production';
 
-// ─── Security: CORS with explicit allowed origins ─────────────────────────────
-const allowedOrigins = (
-  process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://localhost:5002,http://localhost:5000,http://localhost:3000,http://localhost:19006'
-).split(',').map(o => o.trim()).filter(Boolean);
-
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow same-origin requests (no Origin header) and configured origins
-    if (!origin || allowedOrigins.includes(origin) || (isDev && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))) {
-      callback(null, true);
-    } else {
-      callback(new Error(`CORS: Origin "${origin}" is not in the allowed list`));
-    }
-  },
+// ─── CORS: Allow all origins ─────────────────────────────────────────────────
+const corsOptions = {
+  origin: true,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+};
+
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 
 // ─── Security headers ─────────────────────────────────────────────────────────
 app.use(helmet());
@@ -114,7 +106,7 @@ app.use(errorHandler);
 // ─── Start server ─────────────────────────────────────────────────────────────
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`[Server] ✓ Running on port ${PORT} (${process.env.NODE_ENV || 'development'})`);
-  console.log(`[Server] ✓ Allowed CORS origins: ${allowedOrigins.join(', ')}`);
+  console.log('[Server] ✓ Allowed CORS origins: ALL (*)');
   console.log(`[Server] ✓ Email delivery: ${process.env.EMAIL_ENABLED === 'true' ? 'ENABLED' : 'DISABLED (set EMAIL_ENABLED=true to enable)'}`);
 });
 
