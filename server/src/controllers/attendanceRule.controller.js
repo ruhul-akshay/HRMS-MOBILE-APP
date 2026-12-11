@@ -2,10 +2,11 @@ import AttendanceRule from '../models/AttendanceRule.js';
 import Company from '../models/Company.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
+import { resolveTenantId } from '../middleware/auth.js';
 
 // GET /api/v1/attendance-rules
 export const getAttendanceRule = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   let rule = await AttendanceRule.findOne({ companyId });
   if (!rule) {
     rule = await AttendanceRule.create({ companyId });
@@ -15,7 +16,7 @@ export const getAttendanceRule = asyncHandler(async (req, res) => {
 
 // PUT /api/v1/attendance-rules
 export const updateAttendanceRule = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const allowed = [
     'workStartTime', 'workEndTime', 'lateGracePeriodMinutes',
     'halfDayHours', 'fullDayHours', 'weeklyOffs',

@@ -1,23 +1,89 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   Pressable,
-  Image,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/src/contexts/AuthContext';
+import { userService } from '@/src/services/user.service';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
+  const { user, logout, updateUser } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const [updatingAvatar, setUpdatingAvatar] = useState(false);
+
+  const pickAvatarImage = async (source: 'camera' | 'gallery') => {
+    try {
+      const permission =
+        source === 'camera'
+          ? await ImagePicker.requestCameraPermissionsAsync()
+          : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (permission.status !== 'granted') {
+        Alert.alert('Permission Required', 'Please grant permission to update your profile photo.');
+        return;
+      }
+
+      const options: ImagePicker.ImagePickerOptions = {
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+        base64: true,
+      };
+
+      const result =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync(options)
+          : await ImagePicker.launchImageLibraryAsync(options);
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setUpdatingAvatar(true);
+        const dataUri = asset.base64
+          ? `data:image/jpeg;base64,${asset.base64}`
+          : asset.uri;
+
+        if (user) {
+          updateUser({ ...user, avatar: dataUri });
+        }
+
+        try {
+          const res = await userService.updateMyProfile({ avatar: dataUri });
+          if (res?.data) {
+            updateUser(res.data);
+          }
+        } catch (serverErr) {
+          console.warn('[EmployeeProfile] Failed to persist avatar to server:', serverErr);
+        }
+
+        Alert.alert('Photo Updated', 'Profile photo updated successfully!');
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not update profile photo.');
+    } finally {
+      setUpdatingAvatar(false);
+    }
+  };
+
+  const handleEditAvatar = () => {
+    Alert.alert('Upload Photo', 'Choose from gallery or take photo.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Take Photo', onPress: () => pickAvatarImage('camera') },
+      { text: 'Choose from Gallery', onPress: () => pickAvatarImage('gallery') },
+    ]);
+  };
 
   const handleLogout = () => {
     Alert.alert('Logout', 'Are you sure you want to log out from HRMS?', [
@@ -114,22 +180,20 @@ export default function ProfileScreen() {
 
           {/* Profile Avatar with Camera Button */}
           <View style={styles.avatarSection}>
-            <View style={styles.avatarContainer}>
-              <Image
-                source={{
-                  uri:
-                    user?.avatar ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
-                }}
-                style={styles.avatarImage}
-              />
-              <Pressable
-                onPress={() => Alert.alert('Upload Photo', 'Choose from gallery or take photo.')}
-                style={styles.cameraBadge}
-              >
-                <Ionicons name="camera" size={14} color="#4F46E5" />
-              </Pressable>
-            </View>
+            <Pressable
+              style={styles.avatarContainer}
+              onPress={handleEditAvatar}
+              disabled={updatingAvatar}
+            >
+              <UserAvatar uri={user?.avatar} size={78} />
+              <View style={styles.cameraBadge}>
+                {updatingAvatar ? (
+                  <ActivityIndicator size="small" color="#4F46E5" />
+                ) : (
+                  <Ionicons name="camera" size={14} color="#4F46E5" />
+                )}
+              </View>
+            </Pressable>
 
             <Text style={styles.profileName}>{employeeName}</Text>
             <Text style={styles.profileDesignation}>{designation}</Text>

@@ -25,6 +25,7 @@ import { documentService, EmployeeDocument } from '@/src/services/document.servi
 import { compressImage, getDocumentPickerOptions } from '@/src/utils/imageCompressor';
 import { COLORS, SPACING, BORDER_RADIUS, TYPOGRAPHY } from '@/src/constants/theme';
 import ErrorBoundary from '@/src/components/ui/ErrorBoundary';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 
 type ProfileTab = 'personal' | 'professional' | 'documentation';
 
@@ -178,7 +179,10 @@ function HRProfileContent() {
         }
 
         try {
-          await userService.updateMyProfile({ avatar: dataUri });
+          const res = await userService.updateMyProfile({ avatar: dataUri });
+          if (res?.data) {
+            updateUser(res.data);
+          }
         } catch (serverErr) {
           console.warn('[HRProfile] Failed to persist avatar to server:', serverErr);
         }
@@ -447,14 +451,7 @@ function HRProfileContent() {
               style={({ pressed }) => [styles.avatarContainer, pressed && { opacity: 0.9 }]}
               disabled={updatingAvatar}
             >
-              <Image
-                source={{
-                  uri:
-                    user?.avatar ||
-                    'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=400&auto=format&fit=crop&q=80',
-                }}
-                style={styles.avatarImage}
-              />
+              <UserAvatar uri={user?.avatar} size={96} style={styles.avatarImage} />
               <View style={styles.cameraBadge}>
                 {updatingAvatar ? (
                   <ActivityIndicator size="small" color="#4F46E5" />

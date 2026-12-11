@@ -12,7 +12,7 @@ import { startScheduler } from './services/scheduler.js';
 
 const app = express();
 app.set('trust proxy', 1);
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || (process.env.NODE_ENV === 'production' ? 80 : 5002);
 const isDev = process.env.NODE_ENV !== 'production';
 
 // ─── CORS: Allow all origins ─────────────────────────────────────────────────

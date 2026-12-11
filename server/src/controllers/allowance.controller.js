@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 
 // @desc    Submit an allowance / reimbursement claim
 // @route   POST /api/v1/allowances
@@ -24,7 +25,7 @@ export const applyAllowance = asyncHandler(async (req, res, next) => {
     return next(new ApiError(400, 'Amount, expense date, merchant name, and description are required'));
   }
 
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
 
   const claim = await Allowance.create({
     user: req.user.id,
@@ -66,7 +67,9 @@ export const applyAllowance = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/allowances/my
 // @access  Employee
 export const getMyAllowances = asyncHandler(async (req, res) => {
-  const claims = await Allowance.find({ user: req.user.id }).sort({ createdAt: -1 });
+  const query = { user: req.user.id };
+  if (req.companyId) query.companyId = req.companyId;
+  const claims = await Allowance.find(query).sort({ createdAt: -1 });
 
   const totalClaimed = claims.reduce((acc, c) => acc + c.amount, 0);
   const totalApproved = claims.filter(c => c.status === 'approved' || c.status === 'settled').reduce((acc, c) => acc + c.amount, 0);
@@ -88,9 +91,7 @@ export const getMyAllowances = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/allowances
 // @access  Admin, HR
 export const getAllAllowances = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
-  const query = {};
-  if (companyId) query.companyId = companyId;
+  const query = { ...getTenantFilter(req) };
   if (req.query.status) query.status = req.query.status;
   if (req.query.category) query.category = req.query.category;
 
@@ -108,6 +109,7 @@ export const updateAllowanceStatus = asyncHandler(async (req, res, next) => {
   const { status, adminRemarks, settledMonth } = req.body;
   const claim = await Allowance.findById(req.params.id);
   if (!claim) return next(new ApiError(404, 'Allowance claim not found'));
+  assertSameTenant(req, claim.companyId, 'Access denied: Allowance claim belongs to another organization');
 
   const approverName = `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email;
 

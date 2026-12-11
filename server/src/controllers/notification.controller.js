@@ -5,7 +5,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPaginationParams } from '../utils/helpers.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, resolveTenantId } from '../middleware/auth.js';
 import EmailService from '../services/email.service.js';
 
 export const getMyNotifications = asyncHandler(async (req, res) => {
@@ -119,7 +119,8 @@ export const pushNotification = asyncHandler(async (req, res, next) => {
   }
 
   const tenantFilter = getTenantFilter(req);
-  const companyId = req.companyId || req.user.companyId || tenantFilter.companyId;
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
   // Base query: active employees within company tenant
   const userQuery = {
@@ -225,12 +226,11 @@ export const getSentNotificationHistory = asyncHandler(async (req, res) => {
     sender: { $exists: true, $ne: null },
   };
 
-  const rawCompanyId = req.companyId || req.user?.companyId || tenantFilter.companyId;
-  if (rawCompanyId) {
+  if (tenantFilter.companyId) {
     try {
-      filter.companyId = new mongoose.Types.ObjectId(rawCompanyId.toString());
+      filter.companyId = new mongoose.Types.ObjectId(tenantFilter.companyId.toString());
     } catch (_) {
-      filter.companyId = rawCompanyId;
+      filter.companyId = tenantFilter.companyId;
     }
   }
 

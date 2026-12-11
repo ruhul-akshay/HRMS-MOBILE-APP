@@ -5,6 +5,15 @@ import { asyncHandler } from './asyncHandler.js';
 import { ROLES, DEFAULT_ROLE_PERMISSIONS } from '../config/constants.js';
 
 /**
+ * Extract raw companyId (ObjectId or string) from an ID or populated Company document
+ */
+export const extractCompanyId = (val) => {
+  if (!val) return null;
+  if (typeof val === 'object' && val._id) return val._id;
+  return val;
+};
+
+/**
  * Protect middleware:
  * Validates JWT, sets req.user, req.companyId, and computes effective permissions
  */
@@ -16,35 +25,6 @@ export const protect = asyncHandler(async (req, res, next) => {
     token = req.query.token;
   }
 
-  // Support demo / dev tokens gracefully with real database users matched to their exact role
-  if (token && token.startsWith('demo_')) {
-    const tokenLower = token.toLowerCase();
-    if (tokenLower.includes('super_admin') || tokenLower.includes('superadmin')) {
-      req.user = (await User.findOne({ role: ROLES.SUPER_ADMIN })) ||
-                 (await User.findOne({ email: /super/i })) ||
-                 { _id: 'demo-super-admin-id', firstName: 'Super', lastName: 'Admin', role: ROLES.SUPER_ADMIN, email: 'superadmin@hrms.app', companyId: null };
-    } else if (tokenLower.includes('hr')) {
-      req.user = (await User.findOne({ role: ROLES.HR }).populate('companyId')) ||
-                 (await User.findOne({ email: /hr/i }).populate('companyId'));
-    } else if (tokenLower.includes('employee')) {
-      req.user = (await User.findOne({ role: ROLES.EMPLOYEE }).populate('companyId')) ||
-                 (await User.findOne({ email: /ruhul/i }).populate('companyId'));
-    } else {
-      // Default admin demo token
-      req.user = (await User.findOne({ role: ROLES.ADMIN }).populate('companyId')) ||
-                 (await User.findOne().populate('companyId'));
-    }
-
-    if (req.user) {
-      req.companyId = req.user.companyId?._id || req.user.companyId || null;
-      req.userPermissions = {
-        ...(DEFAULT_ROLE_PERMISSIONS[req.user.role] || {}),
-        ...(req.user.permissions || {}),
-      };
-      return next();
-    }
-  }
-
   if (!token) {
     return next(new ApiError(401, 'Authentication required: No token provided'));
   }
@@ -53,31 +33,25 @@ export const protect = asyncHandler(async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = await User.findById(decoded.id).populate('companyId');
 
-    // If DB re-seeded and ID changed, resolve by role/email
-    if (!req.user) {
-      if (decoded.role === ROLES.SUPER_ADMIN) {
-        req.user = await User.findOne({ role: ROLES.SUPER_ADMIN });
-      } else if (decoded.role === ROLES.HR) {
-        req.user = await User.findOne({ role: ROLES.HR }).populate('companyId');
-      } else if (decoded.role === ROLES.MANAGER || decoded.role === 'manager') {
-        req.user = await User.findOne({ role: ROLES.MANAGER }).populate('companyId');
-      } else if (decoded.role === ROLES.EMPLOYEE) {
-        req.user = await User.findOne({ role: ROLES.EMPLOYEE }).populate('companyId');
-      } else {
-        req.user = await User.findOne({ role: ROLES.ADMIN }).populate('companyId');
-      }
+    if (!req.user || req.user.isActive === false) {
+      return next(new ApiError(401, 'Session invalid or account deactivated. Please log in again.'));
     }
 
-    if (!req.user) {
-      req.user = {
-        _id: decoded.id || 'system-user-id',
-        role: decoded.role || ROLES.EMPLOYEE,
-        email: decoded.email || 'user@hrms.app',
-        companyId: decoded.companyId || null,
-      };
+    const dbCompanyId = extractCompanyId(req.user.companyId);
+    const tokenCompanyId = extractCompanyId(decoded.companyId);
+
+    // Prevent stale/forged token with mismatched tenant from operating under a different org
+    if (
+      req.user.role !== ROLES.SUPER_ADMIN &&
+      req.user.role !== 'super_admin' &&
+      tokenCompanyId &&
+      dbCompanyId &&
+      tokenCompanyId.toString() !== dbCompanyId.toString()
+    ) {
+      return next(new ApiError(401, 'Organization session mismatch. Please log in again.'));
     }
 
-    req.companyId = decoded.companyId || req.user?.companyId?._id || req.user?.companyId || null;
+    req.companyId = dbCompanyId || null;
     req.userPermissions = {
       ...(DEFAULT_ROLE_PERMISSIONS[req.user.role] || {}),
       ...(req.user.permissions || {}),
@@ -144,9 +118,14 @@ export const managerOnly = async (req, res, next) => {
     return next();
   }
 
-  // Also allow if user is designated reporting manager for any employee
+  // Also allow if user is designated reporting manager for any employee within the same organization
   try {
-    const isReportingManager = await User.exists({ reportingManager: req.user?._id, isActive: true });
+    const companyFilter = req.companyId ? { companyId: req.companyId } : {};
+    const isReportingManager = await User.exists({
+      ...companyFilter,
+      reportingManager: req.user?._id,
+      isActive: true,
+    });
     if (isReportingManager) {
       return next();
     }
@@ -191,11 +170,13 @@ export const requireTenant = (req, res, next) => {
     return next();
   }
 
-  if (!req.companyId) {
+  const companyId = extractCompanyId(req.companyId || req.user?.companyId);
+  if (!companyId) {
     return next(
       new ApiError(403, 'Organization context required: Access restricted to organization members')
     );
   }
+  req.companyId = companyId;
   next();
 };
 
@@ -208,5 +189,46 @@ export const getTenantFilter = (req) => {
   if (req.user?.role === ROLES.SUPER_ADMIN || req.user?.role === 'super_admin') {
     return req.query?.companyId ? { companyId: req.query.companyId } : {};
   }
-  return { companyId: req.companyId };
+  const companyId = extractCompanyId(req.companyId || req.user?.companyId);
+  if (!companyId) {
+    throw new ApiError(403, 'Organization context required: Access restricted to organization members');
+  }
+  return { companyId };
+};
+
+/**
+ * Strictly resolve the active tenant ID for a request.
+ * Non-Super Admin users can NEVER override companyId via query or body.
+ */
+export const resolveTenantId = (req, { required = true } = {}) => {
+  const isSuperAdmin = req.user?.role === ROLES.SUPER_ADMIN || req.user?.role === 'super_admin';
+  const companyId = isSuperAdmin
+    ? extractCompanyId(req.query?.companyId || req.body?.companyId || req.companyId)
+    : extractCompanyId(req.companyId || req.user?.companyId);
+
+  if (required && !companyId) {
+    throw new ApiError(
+      isSuperAdmin ? 400 : 403,
+      isSuperAdmin
+        ? 'Organization companyId is required for this operation'
+        : 'Organization context required: Access restricted to organization members'
+    );
+  }
+  return companyId;
+};
+
+/**
+ * Assert that a target record belongs to the authenticated user's organization.
+ * Super Admin is permitted globally. All other roles must match companyId strictly.
+ */
+export const assertSameTenant = (req, recordCompanyId, message = 'Access denied: Resource belongs to another organization') => {
+  if (req.user?.role === ROLES.SUPER_ADMIN || req.user?.role === 'super_admin') {
+    return true;
+  }
+  const userCompanyId = extractCompanyId(req.companyId || req.user?.companyId);
+  const targetCompanyId = extractCompanyId(recordCompanyId);
+  if (!userCompanyId || !targetCompanyId || userCompanyId.toString() !== targetCompanyId.toString()) {
+    throw new ApiError(403, message);
+  }
+  return true;
 };

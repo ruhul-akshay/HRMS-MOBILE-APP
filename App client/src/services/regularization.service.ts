@@ -4,7 +4,17 @@ import { ApiResponse } from '@/src/types';
 
 export interface MobileRegularization {
   _id: string;
+  user?: {
+    _id?: string;
+    firstName?: string;
+    lastName?: string;
+    employeeId?: string;
+    designation?: string;
+  };
   date: string;
+  originalStatus?: string;
+  originalCheckIn?: string;
+  originalCheckOut?: string;
   requestedCheckIn?: string;
   requestedCheckOut?: string;
   requestedStatus: string;
@@ -12,14 +22,17 @@ export interface MobileRegularization {
   reason: string;
   status: string;
   approvalStage?: string;
+  adminRemarks?: string;
   managerApproval?: {
     status: string;
     approvedByName?: string;
+    approvedAt?: string;
     remarks?: string;
   };
   hrApproval?: {
     status: string;
     approvedByName?: string;
+    approvedAt?: string;
     remarks?: string;
   };
   createdAt: string;

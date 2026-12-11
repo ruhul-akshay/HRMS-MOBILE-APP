@@ -4,7 +4,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { ROLES } from '../config/constants.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, assertSameTenant } from '../middleware/auth.js';
 
 // @desc    Get my payslips (employee)
 // @route   GET /api/v1/payroll/my
@@ -127,14 +127,8 @@ export const getPayslip = asyncHandler(async (req, res, next) => {
 
   if (!payslip) return next(new ApiError(404, 'Payslip not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-
   // Tenant Isolation Check
-  if (!isSuperAdmin && payslip.companyId && req.companyId) {
-    if (payslip.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Payslip belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, payslip.companyId, 'Access denied: Payslip belongs to another organization');
 
   // Employee can only view their own payslip
   const isOwner = payslip.userId._id.toString() === req.user._id.toString();
@@ -157,11 +151,7 @@ export const generatePayslip = asyncHandler(async (req, res, next) => {
   const companyId = isSuperAdmin ? (targetUser.companyId || req.companyId) : req.companyId;
 
   // Tenant check: target employee must belong to current company
-  if (!isSuperAdmin && targetUser.companyId && req.companyId) {
-    if (targetUser.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Cannot generate payroll for employees in another organization'));
-    }
-  }
+  assertSameTenant(req, targetUser.companyId, 'Access denied: Cannot generate payroll for employees in another organization');
 
   const existing = await Payroll.findOne({ userId, month, year, companyId });
   if (existing) {
@@ -199,12 +189,7 @@ export const updatePayrollStatus = asyncHandler(async (req, res, next) => {
   const payslip = await Payroll.findById(req.params.id);
   if (!payslip) return next(new ApiError(404, 'Payslip not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && payslip.companyId && req.companyId) {
-    if (payslip.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Payslip belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, payslip.companyId, 'Access denied: Payslip belongs to another organization');
 
   payslip.status = status;
   if (paymentDate) payslip.paymentDate = paymentDate;
@@ -217,12 +202,7 @@ export const publishPayslip = asyncHandler(async (req, res, next) => {
   const payslip = await Payroll.findById(req.params.id);
   if (!payslip) return next(new ApiError(404, 'Payslip not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && payslip.companyId && req.companyId) {
-    if (payslip.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied'));
-    }
-  }
+  assertSameTenant(req, payslip.companyId);
 
   payslip.status = 'published';
   await payslip.save();
@@ -233,12 +213,7 @@ export const markPayslipPaid = asyncHandler(async (req, res, next) => {
   const payslip = await Payroll.findById(req.params.id);
   if (!payslip) return next(new ApiError(404, 'Payslip not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && payslip.companyId && req.companyId) {
-    if (payslip.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied'));
-    }
-  }
+  assertSameTenant(req, payslip.companyId);
 
   payslip.status = 'paid';
   payslip.paymentDate = new Date();

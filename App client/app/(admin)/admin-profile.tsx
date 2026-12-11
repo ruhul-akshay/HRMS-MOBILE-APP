@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   Pressable,
-  Image,
   TextInput,
   Alert,
   StatusBar,
@@ -13,6 +12,9 @@ import {
   ActivityIndicator,
   Linking,
   Switch,
+  KeyboardAvoidingView,
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -23,6 +25,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { userService } from '@/src/services/user.service';
 import api from '@/src/services/api';
 import { ENDPOINTS } from '@/src/constants/api';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 
 const THEME = {
   headerGradient: ['#2563EB', '#4338CA', '#4F46E5'] as const,
@@ -51,6 +54,12 @@ export default function AdminProfileScreen() {
   const router = useRouter();
   const { user, logout, updateUser } = useAuth();
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
+
+  const isSmallPhone = width < 360;
+  const isTablet = width >= 768;
+  const horizontalPad = Math.max(insets.left, insets.right, isSmallPhone ? 12 : 16);
+  const avatarSize = isSmallPhone ? 76 : isTablet ? 96 : 88;
 
   const [loading, setLoading] = useState(false);
   const [profileData, setProfileData] = useState<any>(null);
@@ -114,7 +123,11 @@ export default function AdminProfileScreen() {
         setEditAvatar(dataUri);
 
         try {
-          await userService.updateMyProfile({ avatar: dataUri });
+          const res = await userService.updateMyProfile({ avatar: dataUri });
+          if (res?.data) {
+            setProfileData(res.data);
+            updateUser(res.data);
+          }
         } catch (serverErr) {
           console.warn('[AdminProfile] Failed to persist avatar to server:', serverErr);
         }
@@ -160,6 +173,7 @@ export default function AdminProfileScreen() {
       if (res?.data?.data) {
         const u = res.data.data;
         setProfileData(u);
+        updateUser(u);
         setEditPhone(u.phone || '');
         setEditStreet(u.address?.street || '');
         setEditCity(u.address?.city || '');
@@ -257,17 +271,25 @@ export default function AdminProfileScreen() {
 
   const fullName = profileData?.firstName
     ? `${profileData.firstName} ${profileData.lastName || ''}`.trim()
-    : (user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'Rohit Verma');
+    : (user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'Administrator');
   
-  const designation = profileData?.designation || user?.designation || 'Engineering VP & HR Director';
-  const email = profileData?.email || user?.email || 'admin@astpl.com';
-  const phone = profileData?.phone || user?.phone || '+91 98765 43200';
-  const employeeId = profileData?.employeeId || user?.employeeId || 'EMP00100';
-  const avatar = profileData?.avatar || user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300';
-  const departmentName = profileData?.department?.name || (typeof profileData?.department === 'string' ? profileData?.department : 'Development & HR');
-  const addressText = profileData?.address?.street
-    ? `${profileData.address.street}, ${profileData.address.city || ''}, ${profileData.address.state || ''} ${profileData.address.zipCode || ''}`.trim()
-    : '100 Feet Rd, Indiranagar, Bangalore, Karnataka 560038';
+  const designation = profileData?.designation || user?.designation || 'Company Administrator';
+  const email = profileData?.email || user?.email || '—';
+  const phone = profileData?.phone || user?.phone || 'Not provided';
+  const employeeId = profileData?.employeeId || user?.employeeId || '—';
+  const avatar = profileData?.avatar ?? user?.avatar ?? '';
+  const departmentName = profileData?.department?.name || (typeof profileData?.department === 'string' ? profileData?.department : 'Management');
+  const joiningDateSource = profileData?.dateOfJoining || profileData?.createdAt || user?.dateOfJoining || user?.createdAt;
+  const formattedJoiningDate = joiningDateSource
+    ? new Date(joiningDateSource).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+    : '—';
+  const addressParts = [
+    profileData?.address?.street,
+    profileData?.address?.city,
+    profileData?.address?.state,
+    profileData?.address?.zipCode,
+  ].filter(Boolean);
+  const addressText = addressParts.length > 0 ? addressParts.join(', ') : 'Not provided';
 
   return (
     <View style={styles.container}>
@@ -278,108 +300,151 @@ export default function AdminProfileScreen() {
         colors={THEME.headerGradient}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={[styles.headerBanner, { paddingTop: Math.max(insets.top + 6, 18) }]}
+        style={[
+          styles.headerBanner,
+          {
+            paddingTop: Math.max(insets.top + 8, 18),
+            paddingHorizontal: horizontalPad + 4,
+          },
+        ]}
       >
-        {/* Top Header Row */}
-        <View style={styles.headerTopRow}>
-          <Pressable
-            style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.7 }]}
-            onPress={() => router.back()}
-            hitSlop={12}
-          >
-            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
-          </Pressable>
+        <View style={[styles.headerInner, isTablet && { maxWidth: 680, alignSelf: 'center', width: '100%' }]}>
+          {/* Top Header Row */}
+          <View style={styles.headerTopRow}>
+            <Pressable
+              style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.7 }]}
+              onPress={() => (router.canGoBack() ? router.back() : router.navigate('/(admin)' as any))}
+              hitSlop={12}
+            >
+              <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+            </Pressable>
 
-          <Text style={styles.headerTitle}>Admin Profile</Text>
+            <Text style={styles.headerTitle}>Admin Profile</Text>
 
-          <Pressable
-            style={styles.editHeaderBtn}
-            onPress={() => setShowEditModal(true)}
-            hitSlop={10}
-          >
-            <Ionicons name="create-outline" size={20} color="#FFFFFF" />
-          </Pressable>
-        </View>
+            <Pressable
+              style={styles.editHeaderBtn}
+              onPress={() => setShowEditModal(true)}
+              hitSlop={10}
+            >
+              <Ionicons name="create-outline" size={20} color="#FFFFFF" />
+            </Pressable>
+          </View>
 
-        {/* Profile Identity Details */}
-        <View style={styles.profileIdentityWrap}>
-          <Pressable
-            style={styles.avatarContainer}
-            onPress={handleEditAvatar}
-            disabled={updatingAvatar}
-          >
-            <Image source={{ uri: avatar }} style={styles.avatarImg} />
-            <View style={styles.cameraIconBadge}>
-              {updatingAvatar ? (
-                <ActivityIndicator size="small" color={THEME.primary} />
-              ) : (
-                <Ionicons name="camera" size={14} color={THEME.primary} />
-              )}
+          {/* Profile Identity Details */}
+          <View style={styles.profileIdentityWrap}>
+            <Pressable
+              style={styles.avatarContainer}
+              onPress={handleEditAvatar}
+              disabled={updatingAvatar}
+            >
+              <UserAvatar uri={avatar} size={avatarSize} />
+              <View style={styles.cameraIconBadge}>
+                {updatingAvatar ? (
+                  <ActivityIndicator size="small" color={THEME.primary} />
+                ) : (
+                  <Ionicons name="camera" size={14} color={THEME.primary} />
+                )}
+              </View>
+            </Pressable>
+
+            <Text
+              style={[
+                styles.profileFullName,
+                {
+                  fontSize: isSmallPhone ? 18 : isTablet ? 24 : 20,
+                  lineHeight: isSmallPhone ? 24 : isTablet ? 30 : 26,
+                },
+              ]}
+            >
+              {fullName}
+            </Text>
+            <Text style={styles.profileRoleText}>{designation}</Text>
+
+            {/* Role & ID Row */}
+            <View style={styles.roleBadgeRow}>
+              <View style={styles.adminRolePill}>
+                <Text style={styles.adminRolePillText}>Active Admin</Text>
+              </View>
+              <Text style={styles.idNumberText}>{employeeId}</Text>
             </View>
-          </Pressable>
-
-          <Text style={styles.profileFullName}>{fullName}</Text>
-          <Text style={styles.profileRoleText}>{designation}</Text>
-
-          {/* Role & ID Row */}
-          <View style={styles.roleBadgeRow}>
-            <View style={styles.adminRolePill}>
-              <Text style={styles.adminRolePillText}>Active Admin</Text>
-            </View>
-            <Text style={styles.idNumberText}>{employeeId}</Text>
           </View>
         </View>
       </LinearGradient>
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 36 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingHorizontal: horizontalPad,
+            paddingBottom: insets.bottom + 90,
+            maxWidth: 680,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* 2. Quick Actions 4-Card Row */}
-        <View style={styles.quickGrid}>
+        <View style={[styles.quickGrid, isSmallPhone && styles.quickGridWrap]}>
           {/* Edit Profile */}
           <Pressable
-            style={({ pressed }) => [styles.quickCard, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [
+              styles.quickCard,
+              isSmallPhone && styles.quickCardHalf,
+              pressed && { opacity: 0.8 },
+            ]}
             onPress={() => setShowEditModal(true)}
           >
             <View style={[styles.quickIconBox, { backgroundColor: '#F5F3FF' }]}>
               <Ionicons name="person-outline" size={20} color="#7C3AED" />
             </View>
-            <Text style={styles.quickCardLabel}>Edit Profile</Text>
+            <Text style={styles.quickCardLabel} numberOfLines={1}>Edit Profile</Text>
           </Pressable>
 
           {/* Change Password */}
           <Pressable
-            style={({ pressed }) => [styles.quickCard, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [
+              styles.quickCard,
+              isSmallPhone && styles.quickCardHalf,
+              pressed && { opacity: 0.8 },
+            ]}
             onPress={() => setShowPasswordModal(true)}
           >
             <View style={[styles.quickIconBox, { backgroundColor: '#EFF6FF' }]}>
               <Ionicons name="key-outline" size={20} color="#2563EB" />
             </View>
-            <Text style={styles.quickCardLabel}>Password</Text>
+            <Text style={styles.quickCardLabel} numberOfLines={1}>Password</Text>
           </Pressable>
 
           {/* Company Info */}
           <Pressable
-            style={({ pressed }) => [styles.quickCard, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [
+              styles.quickCard,
+              isSmallPhone && styles.quickCardHalf,
+              pressed && { opacity: 0.8 },
+            ]}
             onPress={() => setShowOrgModal(true)}
           >
             <View style={[styles.quickIconBox, { backgroundColor: '#ECFDF5' }]}>
               <Ionicons name="business-outline" size={20} color="#10B981" />
             </View>
-            <Text style={styles.quickCardLabel}>Company</Text>
+            <Text style={styles.quickCardLabel} numberOfLines={1}>Company</Text>
           </Pressable>
 
           {/* Subscription */}
           <Pressable
-            style={({ pressed }) => [styles.quickCard, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [
+              styles.quickCard,
+              isSmallPhone && styles.quickCardHalf,
+              pressed && { opacity: 0.8 },
+            ]}
             onPress={() => router.push('/(admin)/subscription' as any)}
           >
             <View style={[styles.quickIconBox, { backgroundColor: '#FFF7ED' }]}>
               <Ionicons name="shield-checkmark-outline" size={20} color="#F97316" />
             </View>
-            <Text style={styles.quickCardLabel}>Plan</Text>
+            <Text style={styles.quickCardLabel} numberOfLines={1}>Plan</Text>
           </Pressable>
         </View>
 
@@ -424,7 +489,7 @@ export default function AdminProfileScreen() {
               <Ionicons name="calendar-outline" size={17} color={THEME.primary} />
             </View>
             <Text style={styles.infoLabel}>Date of Joining</Text>
-            <Text style={styles.infoValue}>10 Jan 2020</Text>
+            <Text style={styles.infoValue}>{formattedJoiningDate}</Text>
           </View>
         </View>
 
@@ -533,16 +598,27 @@ export default function AdminProfileScreen() {
 
       {/* MODAL 1: EDIT PROFILE MODAL */}
       <Modal visible={showEditModal} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View
+            style={[
+              styles.modalCard,
+              {
+                paddingBottom: Math.max(insets.bottom + 20, 28),
+                maxHeight: height * 0.85,
+              },
+            ]}
+          >
             <View style={styles.modalHeaderRow}>
-              <Text style={styles.modalHeaderTitle}>Edit HR Profile</Text>
+              <Text style={styles.modalHeaderTitle}>Edit Admin Profile</Text>
               <Pressable onPress={() => setShowEditModal(false)}>
                 <Ionicons name="close-circle" size={26} color={THEME.textMuted} />
               </Pressable>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 400 }}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Phone Number</Text>
                 <TextInput
@@ -588,7 +664,7 @@ export default function AdminProfileScreen() {
                 <Text style={styles.inputLabel}>Avatar Image URL</Text>
                 <TextInput
                   style={styles.modalInput}
-                  placeholder="https://images.unsplash.com/..."
+                  placeholder="https://example.com/avatar.jpg"
                   value={editAvatar}
                   onChangeText={setEditAvatar}
                   autoCapitalize="none"
@@ -608,13 +684,16 @@ export default function AdminProfileScreen() {
               )}
             </Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL 2: CHANGE PASSWORD MODAL */}
       <Modal visible={showPasswordModal} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalCard, { paddingBottom: Math.max(insets.bottom + 20, 28) }]}>
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalHeaderTitle}>Change Password</Text>
               <Pressable onPress={() => setShowPasswordModal(false)}>
@@ -685,13 +764,13 @@ export default function AdminProfileScreen() {
               )}
             </Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL 3: ORGANIZATION INFO MODAL */}
       <Modal visible={showOrgModal} transparent animationType="fade">
         <Pressable style={styles.modalBackdrop} onPress={() => setShowOrgModal(false)}>
-          <View style={styles.modalCard}>
+          <View style={[styles.modalCard, { paddingBottom: Math.max(insets.bottom + 20, 28) }]}>
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalHeaderTitle}>Organization Details</Text>
               <Pressable onPress={() => setShowOrgModal(false)}>
@@ -759,10 +838,12 @@ const styles = StyleSheet.create({
 
   // 1. Header Banner
   headerBanner: {
-    paddingHorizontal: 20,
     paddingBottom: 24,
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
+  },
+  headerInner: {
+    width: '100%',
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -813,16 +894,19 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   profileFullName: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '900',
     color: '#FFFFFF',
-    letterSpacing: -0.5,
+    letterSpacing: -0.4,
+    textAlign: 'center',
+    paddingHorizontal: 8,
   },
   profileRoleText: {
     fontSize: 13,
     color: 'rgba(255, 255, 255, 0.85)',
-    marginTop: 2,
+    marginTop: 4,
     fontWeight: '500',
+    textAlign: 'center',
   },
   roleBadgeRow: {
     flexDirection: 'row',
@@ -863,11 +947,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
   },
+  quickGridWrap: {
+    flexWrap: 'wrap',
+  },
   quickCard: {
     flex: 1,
     backgroundColor: '#FFFFFF',
     borderRadius: 16,
-    paddingVertical: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 6,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: THEME.border,
@@ -876,6 +964,10 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.03,
     shadowRadius: 4,
     elevation: 1,
+  },
+  quickCardHalf: {
+    flexBasis: '47%',
+    flexGrow: 1,
   },
   quickIconBox: {
     width: 36,
@@ -914,25 +1006,27 @@ const styles = StyleSheet.create({
   infoRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
     paddingVertical: 11,
     borderBottomWidth: 1,
     borderBottomColor: '#F8FAFC',
   },
   infoIconWrap: {
-    width: 28,
-    alignItems: 'flex-start',
+    width: 24,
+    alignItems: 'center',
   },
   infoLabel: {
     fontSize: 12.5,
     color: THEME.textSecondary,
     fontWeight: '500',
-    flex: 1,
+    flexShrink: 0,
   },
   infoValue: {
     fontSize: 12.5,
     fontWeight: '700',
     color: THEME.textPrimary,
-    maxWidth: '55%',
+    flex: 1,
+    flexShrink: 1,
     textAlign: 'right',
   },
   subHintText: {
@@ -991,6 +1085,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     padding: 20,
     paddingBottom: 36,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
   modalHeaderRow: {
     flexDirection: 'row',

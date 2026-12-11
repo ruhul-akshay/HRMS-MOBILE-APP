@@ -5,12 +5,12 @@ import {
   updateEmploymentType,
   deleteEmploymentType,
 } from '../controllers/employmentType.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
 
 const router = Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 // Read (available for all authenticated members for selection dropdowns)
 router.get('/', getEmploymentTypes);

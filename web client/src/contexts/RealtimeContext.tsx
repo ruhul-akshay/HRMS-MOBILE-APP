@@ -24,6 +24,32 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const eventSourceRef = useRef<EventSource | null>(null);
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
 
+  const rawCompanyId = (user as any)?.companyId;
+  const currentCompanyId =
+    typeof rawCompanyId === 'string'
+      ? rawCompanyId
+      : rawCompanyId?._id
+      ? String(rawCompanyId._id)
+      : null;
+
+  const tenantContextRef = useRef<{
+    isAuthenticated: boolean;
+    companyId: string | null;
+    role: string | null;
+  }>({
+    isAuthenticated,
+    companyId: currentCompanyId,
+    role: user?.role || null,
+  });
+
+  useEffect(() => {
+    tenantContextRef.current = {
+      isAuthenticated,
+      companyId: currentCompanyId,
+      role: user?.role || null,
+    };
+  }, [isAuthenticated, currentCompanyId, user?.role]);
+
   // Subscribe to real-time events
   const subscribe = useCallback((event: string, handler: RealtimeEventHandler) => {
     if (!handlersRef.current.has(event)) {
@@ -61,9 +87,14 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     }
 
-    // Broadcast cross-tab
+    // Broadcast cross-tab scoped to the sender's tenant
     try {
-      broadcastChannelRef.current?.postMessage({ event, data, timestamp: Date.now() });
+      broadcastChannelRef.current?.postMessage({
+        event,
+        data,
+        companyId: tenantContextRef.current.companyId,
+        timestamp: Date.now(),
+      });
     } catch (_) {}
   }, []);
 
@@ -75,7 +106,17 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         broadcastChannelRef.current = channel;
 
         channel.onmessage = (e) => {
-          const { event, data } = e.data || {};
+          const { event, data, companyId: incomingCompanyId } = e.data || {};
+          const { isAuthenticated: authed, companyId: activeCompanyId, role } =
+            tenantContextRef.current;
+
+          if (!authed) return;
+          if (role !== 'super_admin') {
+            if (!activeCompanyId || !incomingCompanyId || incomingCompanyId !== activeCompanyId) {
+              return;
+            }
+          }
+
           if (event) {
             setLastEventTime(new Date());
             const handlers = handlersRef.current.get(event);
@@ -198,7 +239,7 @@ export const RealtimeProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       setIsConnected(false);
     };
-  }, [isAuthenticated, user?.id, updateUser]);
+  }, [isAuthenticated, user?.id, currentCompanyId, updateUser]);
 
   return (
     <RealtimeContext.Provider

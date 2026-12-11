@@ -1,12 +1,12 @@
 import express from 'express';
 import { getAllUsers, getUserById, createUser, updateUser, deleteUser, getMyProfile, updateMyProfile, getMyTeam, getMyTeamRequests, getHrSummary, getManagersSummary } from '../controllers/user.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { createUserSchema, updateUserSchema, querySchema } from '../validators/user.validator.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 router.get('/profile', getMyProfile);
 router.put('/profile', updateMyProfile);

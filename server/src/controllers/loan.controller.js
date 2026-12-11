@@ -4,6 +4,7 @@ import User from '../models/User.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 
 // Calculate monthly EMI formula: E = P * r * (1+r)^n / ((1+r)^n - 1)
 const calculateEmi = (principal, annualRate, tenureMonths) => {
@@ -36,7 +37,7 @@ export const applyLoan = asyncHandler(async (req, res, next) => {
   const interestRate = 6.5; // 6.5% standard company loan rate
   const monthlyEmi = calculateEmi(amount, interestRate, tenureMonths);
   const totalRepayment = monthlyEmi * tenureMonths;
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
 
   const loan = await Loan.create({
     user: req.user.id,
@@ -79,7 +80,9 @@ export const applyLoan = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/loans/my
 // @access  Employee
 export const getMyLoans = asyncHandler(async (req, res) => {
-  const loans = await Loan.find({ user: req.user.id }).sort({ createdAt: -1 });
+  const query = { user: req.user.id };
+  if (req.companyId) query.companyId = req.companyId;
+  const loans = await Loan.find(query).sort({ createdAt: -1 });
   res.status(200).json(ApiResponse.success(loans));
 });
 
@@ -87,9 +90,7 @@ export const getMyLoans = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/loans
 // @access  Admin, HR, Manager
 export const getAllLoans = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
-  const query = {};
-  if (companyId) query.companyId = companyId;
+  const query = { ...getTenantFilter(req) };
   if (req.query.status) query.status = req.query.status;
 
   const loans = await Loan.find(query)
@@ -106,6 +107,7 @@ export const updateLoanStatus = asyncHandler(async (req, res, next) => {
   const { status, adminRemarks, deductionStartMonth } = req.body;
   const loan = await Loan.findById(req.params.id).populate('user', 'firstName lastName reportingManager');
   if (!loan) return next(new ApiError(404, 'Loan application not found'));
+  assertSameTenant(req, loan.companyId, 'Access denied: Loan application belongs to another organization');
 
   const approverName = `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email;
   const isSuperAdmin = req.user.role === 'super_admin';

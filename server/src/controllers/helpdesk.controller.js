@@ -6,7 +6,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { ROLES, TICKET_STATUS, TICKET_PRIORITY, NOTIFICATION_TYPES } from '../config/constants.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 import { getPaginationParams } from '../utils/helpers.js';
 
 /**
@@ -16,15 +16,7 @@ import { getPaginationParams } from '../utils/helpers.js';
 export const createTicket = asyncHandler(async (req, res, next) => {
   const { category, priority, subject, description, attachments } = req.body;
 
-  let companyId = req.companyId || req.user.companyId?._id || req.user.companyId;
-  if (!companyId) {
-    const fallbackCompany = (await Company.findOne({ status: 'active' })) || (await Company.findOne({}));
-    companyId = fallbackCompany?._id;
-  }
-
-  if (!companyId) {
-    return next(new ApiError(400, 'Company context required to create a helpdesk ticket'));
-  }
+  const companyId = resolveTenantId(req);
 
   const ticket = await HelpdeskTicket.create({
     companyId,
@@ -73,6 +65,7 @@ export const getMyTickets = asyncHandler(async (req, res) => {
   const { status, category, priority, search } = req.query;
 
   const query = { employee: req.user.id };
+  if (req.companyId) query.companyId = req.companyId;
 
   if (status && status !== 'all') {
     query.status = status;
@@ -200,11 +193,12 @@ export const getTicketById = asyncHandler(async (req, res, next) => {
   }
 
   // Permission validation
+  assertSameTenant(req, ticket.companyId, 'You do not have permission to view this ticket');
   const isSuperAdmin = req.user?.role === ROLES.SUPER_ADMIN || req.user?.role === 'super_admin';
   const isEmployeeOwner = ticket.employee?._id?.toString() === req.user.id?.toString();
   const isCompanyManager =
     (req.user?.role === ROLES.ADMIN || req.user?.role === ROLES.HR) &&
-    ticket.companyId?._id?.toString() === req.companyId?.toString();
+    Boolean(req.companyId && ticket.companyId?._id?.toString() === req.companyId.toString());
 
   if (!isSuperAdmin && !isEmployeeOwner && !isCompanyManager) {
     return next(new ApiError(403, 'You do not have permission to view this ticket'));
@@ -225,11 +219,12 @@ export const addResponse = asyncHandler(async (req, res, next) => {
     return next(new ApiError(404, 'Helpdesk ticket not found'));
   }
 
+  assertSameTenant(req, ticket.companyId, 'Not authorized to respond to this ticket');
   const isSuperAdmin = req.user?.role === ROLES.SUPER_ADMIN || req.user?.role === 'super_admin';
   const isEmployeeOwner = ticket.employee.toString() === req.user.id?.toString();
   const isCompanyManager =
     (req.user?.role === ROLES.ADMIN || req.user?.role === ROLES.HR) &&
-    ticket.companyId.toString() === req.companyId?.toString();
+    Boolean(req.companyId && ticket.companyId.toString() === req.companyId.toString());
 
   if (!isSuperAdmin && !isEmployeeOwner && !isCompanyManager) {
     return next(new ApiError(403, 'Not authorized to respond to this ticket'));
@@ -321,12 +316,7 @@ export const updateTicketStatus = asyncHandler(async (req, res, next) => {
   }
 
   // Multi-tenant check
-  if (
-    req.user?.role !== ROLES.SUPER_ADMIN &&
-    ticket.companyId.toString() !== req.companyId?.toString()
-  ) {
-    return next(new ApiError(403, 'Cannot modify tickets from another organization'));
-  }
+  assertSameTenant(req, ticket.companyId, 'Cannot modify tickets from another organization');
 
   const prevStatus = ticket.status;
   ticket.status = status;
@@ -390,16 +380,14 @@ export const assignTicket = asyncHandler(async (req, res, next) => {
     return next(new ApiError(404, 'Helpdesk ticket not found'));
   }
 
-  if (
-    req.user?.role !== ROLES.SUPER_ADMIN &&
-    ticket.companyId.toString() !== req.companyId?.toString()
-  ) {
-    return next(new ApiError(403, 'Cannot assign tickets from another organization'));
-  }
+  assertSameTenant(req, ticket.companyId, 'Cannot assign tickets from another organization');
 
   const assignee = await User.findById(assignedTo);
   if (!assignee) {
     return next(new ApiError(404, 'Assignee user not found'));
+  }
+  if (!assignee.companyId || assignee.companyId.toString() !== ticket.companyId.toString()) {
+    return next(new ApiError(403, 'Cannot assign ticket to a user from another organization'));
   }
 
   ticket.assignedTo = assignee._id;
@@ -485,7 +473,8 @@ export const getHelpdeskStats = asyncHandler(async (req, res) => {
  * Retrieves HR & Admin users available for ticket assignment within the organization
  */
 export const getHRAgents = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.query.companyId || req.user.companyId?._id || req.user.companyId;
+  const isSuperAdmin = req.user?.role === ROLES.SUPER_ADMIN;
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
   const query = {
     role: { $in: [ROLES.HR, ROLES.ADMIN] },

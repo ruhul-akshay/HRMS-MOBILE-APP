@@ -17,9 +17,9 @@ import type {
 } from '@/types';
 
 export const adminAttendanceService = {
-  getAll: async (params?: { date?: string; userId?: string; departmentId?: string; status?: string; page?: number; limit?: number }) => {
+  getAll: async (params?: { startDate?: string; endDate?: string; userId?: string; status?: string; page?: number; limit?: number }) => {
     try {
-      const res = await api.get('/attendance', { params });
+      const res = await api.get('/attendance/all', { params });
       return res.data;
     } catch {
       return { success: false, data: [] };

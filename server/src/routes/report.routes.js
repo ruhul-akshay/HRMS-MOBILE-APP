@@ -1,11 +1,11 @@
 import express from 'express';
 import { getReportAnalytics } from '../controllers/report.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 // Accessible by Admin, HR, and Super Admin
 router.get(

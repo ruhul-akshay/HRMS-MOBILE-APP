@@ -126,6 +126,13 @@ export const ApprovalService = {
     const isSuperAdmin = actor.role === 'super_admin';
     const isAdmin = actor.role === 'admin';
     const actorIdStr = actor._id ? actor._id.toString() : actor.id;
+    const actorCompanyId = actor.companyId?._id || actor.companyId || null;
+
+    if (!isSuperAdmin) {
+      if (!actorCompanyId || !approvalReq.companyId || approvalReq.companyId.toString() !== actorCompanyId.toString()) {
+        throw new ApiError(403, 'Access denied: Approval request belongs to another organization');
+      }
+    }
 
     const currentStageIndex = approvalReq.stages.findIndex(
       (s) => s.stageOrder === approvalReq.currentStageOrder

@@ -128,7 +128,9 @@ export default function SuperAdminReportsScreen() {
           <View style={styles.topBarLeft}>
             <Pressable
               style={[styles.avatarWrap, { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.2)' }]}
-              onPress={() => router.push('/(super-admin)/profile' as any)}
+              onPress={() => router.navigate('/(super-admin)/profile' as any)}
+              hitSlop={10}
+              accessibilityLabel="Open Super Admin Profile"
             >
               {user?.avatar ? (
                 <Image

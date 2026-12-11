@@ -94,9 +94,27 @@ export default function SuperAdminLayout() {
       />
 
       {/* Hidden screens (accessible via top header avatar and navigation) */}
-      <Tabs.Screen name="profile" options={{ href: null }} />
-      <Tabs.Screen name="company-detail" options={{ href: null }} />
-      <Tabs.Screen name="government-policies" options={{ href: null }} />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          tabBarItemStyle: { display: 'none' },
+          tabBarButton: () => null,
+        }}
+      />
+      <Tabs.Screen
+        name="company-detail"
+        options={{
+          tabBarItemStyle: { display: 'none' },
+          tabBarButton: () => null,
+        }}
+      />
+      <Tabs.Screen
+        name="government-policies"
+        options={{
+          tabBarItemStyle: { display: 'none' },
+          tabBarButton: () => null,
+        }}
+      />
     </Tabs>
   );
 }

@@ -51,7 +51,7 @@ interface CompanyItem {
 
 export default function SuperAdminDashboard() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const insets = useSafeAreaInsets();
 
   const [loading, setLoading] = useState(true);
@@ -279,6 +279,13 @@ export default function SuperAdminDashboard() {
     }
   };
 
+  const handleLogout = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign Out', style: 'destructive', onPress: logout },
+    ]);
+  };
+
   const getPlanBadge = (plan: string) => {
     const p = (plan || '').toLowerCase();
     if (p.includes('enterprise')) {
@@ -309,7 +316,9 @@ export default function SuperAdminDashboard() {
           <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
             <Pressable
               style={[styles.avatarWrap, { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.2)' }]}
-              onPress={() => router.push('/(super-admin)/profile' as any)}
+              onPress={() => router.navigate('/(super-admin)/profile' as any)}
+              hitSlop={10}
+              accessibilityLabel="Open Super Admin Profile"
             >
               {user?.avatar ? (
                 <Image
@@ -333,9 +342,18 @@ export default function SuperAdminDashboard() {
             <Pressable
               style={styles.notifHeaderBtn}
               onPress={() => Alert.alert('System Alerts', 'All cluster instances are healthy.')}
+              hitSlop={6}
             >
               <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
               <View style={styles.notifBadge} />
+            </Pressable>
+            <Pressable
+              style={styles.notifHeaderBtn}
+              onPress={handleLogout}
+              hitSlop={6}
+              accessibilityLabel="Log Out"
+            >
+              <Ionicons name="log-out-outline" size={20} color="#FFFFFF" />
             </Pressable>
           </View>
         </View>
@@ -867,15 +885,16 @@ const styles = StyleSheet.create({
     backgroundColor: '#EF4444',
   },
   avatarWrap: {
-    padding: 2,
+    width: 40,
+    height: 40,
     borderRadius: 20,
     borderWidth: 2,
     borderColor: '#FFFFFF',
+    overflow: 'hidden',
   },
   headerAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: '100%',
+    height: '100%',
   },
   systemStatusBanner: {
     flexDirection: 'row',

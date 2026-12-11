@@ -35,7 +35,9 @@ class RealtimeHub {
   }
 
   addClient(companyId, user, res) {
-    const key = String(companyId || 'global');
+    const normalizedCompanyId = typeof companyId === 'object' && companyId?._id ? companyId._id : companyId;
+    const isSuperAdmin = user?.role === 'super_admin';
+    const key = normalizedCompanyId ? String(normalizedCompanyId) : (isSuperAdmin ? 'super_admin_global' : 'unassigned');
     if (!this.clients.has(key)) {
       this.clients.set(key, new Set());
     }
@@ -44,6 +46,7 @@ class RealtimeHub {
       id: `${user.id || user._id}_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
       userId: String(user.id || user._id),
       role: user.role,
+      companyId: normalizedCompanyId ? String(normalizedCompanyId) : null,
       res
     };
 
@@ -69,12 +72,15 @@ class RealtimeHub {
   }
 
   removeClient(companyId, clientObj) {
-    const key = String(companyId || 'global');
-    if (this.clients.has(key)) {
-      const set = this.clients.get(key);
-      set.delete(clientObj);
-      if (set.size === 0) {
-        this.clients.delete(key);
+    const normalizedCompanyId = typeof companyId === 'object' && companyId?._id ? companyId._id : companyId;
+    const key = normalizedCompanyId ? String(normalizedCompanyId) : 'unassigned';
+    for (const candidateKey of new Set([key, 'super_admin_global', 'unassigned'])) {
+      if (this.clients.has(candidateKey)) {
+        const set = this.clients.get(candidateKey);
+        set.delete(clientObj);
+        if (set.size === 0) {
+          this.clients.delete(candidateKey);
+        }
       }
     }
   }
@@ -83,11 +89,10 @@ class RealtimeHub {
    * Broadcast an event to all connected clients in a tenant organization
    */
   broadcastToCompany(companyId, eventName, payload) {
-    const keys = [String(companyId || 'global')];
-    // Also broadcast to global (e.g. superadmin)
-    if (keyNotIn(keys, 'global')) {
-      keys.push('global');
-    }
+    const normalizedCompanyId = typeof companyId === 'object' && companyId?._id ? companyId._id : companyId;
+    if (!normalizedCompanyId) return;
+
+    const keys = [String(normalizedCompanyId), 'super_admin_global'];
 
     const message = `event: ${eventName}\ndata: ${JSON.stringify({
       event: eventName,
@@ -99,6 +104,7 @@ class RealtimeHub {
       const clientSet = this.clients.get(key);
       if (clientSet) {
         for (const client of clientSet) {
+          if (key === 'super_admin_global' && client.role !== 'super_admin') continue;
           try {
             client.res.write(message);
           } catch (err) {

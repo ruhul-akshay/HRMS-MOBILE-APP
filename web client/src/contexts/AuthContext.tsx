@@ -205,6 +205,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         id: rawUser.id || rawUser._id,
       };
 
+      localStorage.removeItem('accessToken');
+      localStorage.removeItem('refreshToken');
+      localStorage.removeItem('savedUser');
       sessionStorage.setItem('accessToken', accessToken);
       if (refreshToken) {
         sessionStorage.setItem('refreshToken', refreshToken);

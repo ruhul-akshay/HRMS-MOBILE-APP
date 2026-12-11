@@ -67,7 +67,9 @@ export const ApprovalReviewModal: React.FC<ApprovalReviewModalProps> = ({
   const getTitle = () => {
     if (type === 'leave') return `Review Leave Application: ${item.leaveType || 'Leave'}`;
     if (type === 'loan') return `Review Loan Application: ${item.loanType || 'Loan'}`;
-    if (type === 'allowance') return `Review Expense Claim: ${item.category || 'Claim'}`;
+    if (type === 'allowance') return `Review Allowance Claim: ${item.category || 'Claim'}`;
+    if (type === 'expense') return `Review Expense Claim: ${item.title || item.category || 'Expense'}`;
+    if (type === 'regularization') return `Review Attendance Regularization`;
     return `Review Out-Duty Request: ${item.clientName || 'On-site'}`;
   };
 
@@ -171,6 +173,31 @@ export const ApprovalReviewModal: React.FC<ApprovalReviewModalProps> = ({
                     {formatDate(item.startDate)} to {formatDate(item.endDate)}
                   </span>
                 </div>
+              </>
+            )}
+
+            {type === 'regularization' && (
+              <>
+                <div>
+                  <span className="text-slate-400 block text-[11px]">Attendance Date:</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-200">
+                    {formatDate(item.date)} ({item.workType || 'office'})
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[11px]">Requested Update:</span>
+                  <span className="font-semibold text-indigo-600 dark:text-indigo-400 uppercase">
+                    {item.requestedStatus || 'present'} ({item.requestedCheckIn || '09:30'} - {item.requestedCheckOut || '18:30'})
+                  </span>
+                </div>
+                {item.originalStatus && (
+                  <div className="col-span-2">
+                    <span className="text-slate-400 block text-[11px]">Original Record:</span>
+                    <span className="font-medium text-slate-700 dark:text-slate-300 uppercase">
+                      {item.originalStatus} ({item.originalCheckIn || '--'} - {item.originalCheckOut || '--'})
+                    </span>
+                  </div>
+                )}
               </>
             )}
           </div>

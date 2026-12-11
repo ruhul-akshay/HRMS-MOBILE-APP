@@ -1,6 +1,7 @@
 import GovernmentPolicy from '../models/GovernmentPolicy.js';
 import AuditLog from '../models/AuditLog.js';
 import mongoose from 'mongoose';
+import { resolveTenantId } from '../middleware/auth.js';
 
 const DEFAULT_GOV_POLICIES = [
   {
@@ -271,7 +272,8 @@ const ensureSeededPolicies = async () => {
 export const getPolicies = async (req, res) => {
   try {
     await ensureSeededPolicies();
-    const companyId = req.query.companyId || req.user?.companyId?._id || req.user?.companyId;
+    const isSuperAdmin = req.user?.role === 'super_admin';
+    const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
     const policies = await GovernmentPolicy.find().sort({ mandatory: -1, category: 1 });
 
@@ -398,7 +400,7 @@ export const updateCompanyPolicyControl = async (req, res) => {
     const { isEnabled, complianceStatus, customRate, adminNotes, acknowledgementRequired, companyId: bodyCompanyId } = req.body;
 
     const isSuperAdmin = req.user?.role === 'super_admin';
-    const companyId = bodyCompanyId || req.query.companyId || req.user?.companyId?._id || req.user?.companyId;
+    const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
     const policy = await GovernmentPolicy.findById(id);
     if (!policy) {
@@ -524,7 +526,9 @@ export const acknowledgePolicy = async (req, res) => {
 export const syncLivePolicies = async (req, res) => {
   try {
     await ensureSeededPolicies();
-    await GovernmentPolicy.updateMany({}, { $set: { lastGovSync: new Date() } });
+    if (req.user?.role === 'super_admin') {
+      await GovernmentPolicy.updateMany({}, { $set: { lastGovSync: new Date() } });
+    }
 
     if (req.user?._id) {
       await AuditLog.log({

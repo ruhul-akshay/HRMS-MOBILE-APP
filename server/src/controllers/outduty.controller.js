@@ -5,6 +5,7 @@ import User from '../models/User.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 
 // @desc    Apply for Out-Duty (OD / Client Visit)
 // @route   POST /api/v1/out-duty
@@ -30,7 +31,7 @@ export const applyOutDuty = asyncHandler(async (req, res, next) => {
     return next(new ApiError(400, 'Client name, location, dates, and purpose are required'));
   }
 
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
 
   const od = await OutDuty.create({
     user: req.user.id,
@@ -76,7 +77,9 @@ export const applyOutDuty = asyncHandler(async (req, res, next) => {
 // @route   GET /api/v1/out-duty/my
 // @access  Employee
 export const getMyOutDuties = asyncHandler(async (req, res) => {
-  const ods = await OutDuty.find({ user: req.user.id }).sort({ createdAt: -1 });
+  const query = { user: req.user.id };
+  if (req.companyId) query.companyId = req.companyId;
+  const ods = await OutDuty.find(query).sort({ createdAt: -1 });
   res.status(200).json(ApiResponse.success(ods));
 });
 
@@ -84,9 +87,7 @@ export const getMyOutDuties = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/out-duty
 // @access  Admin, HR
 export const getAllOutDuties = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
-  const query = {};
-  if (companyId) query.companyId = companyId;
+  const query = { ...getTenantFilter(req) };
   if (req.query.status) query.status = req.query.status;
 
   const ods = await OutDuty.find(query)
@@ -103,6 +104,7 @@ export const updateOutDutyStatus = asyncHandler(async (req, res, next) => {
   const { status, adminRemarks } = req.body;
   const od = await OutDuty.findById(req.params.id).populate('user', 'firstName lastName reportingManager');
   if (!od) return next(new ApiError(404, 'Out-Duty request not found'));
+  assertSameTenant(req, od.companyId, 'Access denied: Out-Duty request belongs to another organization');
 
   const approverName = `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email;
   const isSuperAdmin = req.user.role === 'super_admin';

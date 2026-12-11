@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/src/contexts/AuthContext';
 import api from '@/src/services/api';
 import { ENDPOINTS } from '@/src/constants/api';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 
 const THEME = {
   headerGradient: ['#1E1B4B', '#312E81', '#4338CA'] as const,
@@ -263,15 +264,10 @@ export default function HRMoreScreen() {
       >
         <Pressable
           style={styles.profileRow}
-          onPress={() => router.push('/(hr)/admin-profile' as any)}
+          onPress={() => router.navigate('/(hr)/admin-profile' as any)}
           android_ripple={{ color: 'rgba(255,255,255,0.1)' }}
         >
-          <Image
-            source={{
-              uri: user?.avatar || 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
-            }}
-            style={styles.profileAvatar}
-          />
+          <UserAvatar uri={user?.avatar} size={54} style={styles.profileAvatar} />
           <View style={styles.profileInfo}>
             <View style={styles.roleTag}>
               <Text style={styles.roleTagText}>HR OPERATIONS</Text>

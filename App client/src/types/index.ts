@@ -248,6 +248,8 @@ export interface Attendance {
   };
   selfieImage?: string;
   checkOutSelfieImage?: string;
+  isRegularized?: boolean;
+  regularizationId?: string;
   notes?: string;
 }
 

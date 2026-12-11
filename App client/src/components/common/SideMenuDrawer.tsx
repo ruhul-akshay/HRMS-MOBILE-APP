@@ -6,8 +6,8 @@ import {
   StyleSheet,
   Pressable,
   ScrollView,
-  Image,
   Alert,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useNavigation } from 'expo-router';
@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { useTheme } from '@/src/contexts/ThemeContext';
 import { useFeatureContext } from '@/src/contexts/FeatureContext';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 import {
   THEME_PALETTES,
   ThemeColorKey,
@@ -57,6 +58,8 @@ export default function SideMenuDrawer({
   const router = useRouter();
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const drawerWidth = Math.min(width * 0.85, width >= 768 ? 380 : 340);
   const { user, logout } = useAuth();
   const { mode, isDark, colorTheme, palette, colors, setMode, setColorTheme } = useTheme();
   const { isEnabled } = useFeatureContext();
@@ -416,7 +419,12 @@ export default function SideMenuDrawer({
         <View
           style={[
             styles.drawerContainer,
-            { paddingTop: insets.top, backgroundColor: colors.drawerBg },
+            {
+              width: drawerWidth,
+              paddingTop: insets.top,
+              paddingLeft: insets.left,
+              backgroundColor: colors.drawerBg,
+            },
           ]}
         >
           {/* Drawer Profile Header with Dynamic Palette Gradient */}
@@ -428,14 +436,7 @@ export default function SideMenuDrawer({
           >
             <View style={styles.headerProfileRow}>
               <View style={styles.avatarContainer}>
-                <Image
-                  source={{
-                    uri:
-                      user?.avatar ||
-                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
-                  }}
-                  style={styles.avatarImg}
-                />
+                <UserAvatar uri={user?.avatar} size={46} />
               </View>
               <View style={styles.profileInfo}>
                 <Text style={styles.profileName} numberOfLines={1}>
@@ -717,8 +718,6 @@ const styles = StyleSheet.create({
     right: 0,
   },
   drawerContainer: {
-    width: '84%',
-    maxWidth: 335,
     height: '100%',
     shadowColor: '#000',
     shadowOffset: { width: 4, height: 0 },
@@ -928,11 +927,13 @@ const styles = StyleSheet.create({
   menuTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   menuTitle: {
     fontSize: 13,
     fontWeight: '600',
+    flexShrink: 1,
   },
   badgePill: {
     paddingHorizontal: 5,

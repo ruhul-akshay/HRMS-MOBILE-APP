@@ -2,10 +2,11 @@ import LeaveType from '../models/LeaveType.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
+import { resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 
 // GET /api/v1/leave-types
 export const getLeaveTypes = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
 
   // Auto-seed standard default categories if none exist for this company
   await LeaveType.seedDefaults(companyId, req.user._id || req.user.id);
@@ -21,7 +22,7 @@ export const getLeaveTypes = asyncHandler(async (req, res) => {
 
 // POST /api/v1/leave-types
 export const createLeaveType = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const { name, code, description, annualQuota, isPaid, isActive, carryForwardAllowed, maxCarryForwardDays, color } = req.body;
 
   if (!name) {
@@ -59,12 +60,16 @@ export const createLeaveType = asyncHandler(async (req, res, next) => {
 
 // PUT /api/v1/leave-types/:id
 export const updateLeaveType = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
-  const leaveType = await LeaveType.findOne({ _id: req.params.id, companyId });
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
+  const filter = companyId ? { _id: req.params.id, companyId } : { _id: req.params.id };
+  const leaveType = await LeaveType.findOne(filter);
 
   if (!leaveType) {
     return next(new ApiError(404, 'Leave category not found'));
   }
+
+  assertSameTenant(req, leaveType.companyId);
 
   const { name, description, annualQuota, isPaid, isActive, carryForwardAllowed, maxCarryForwardDays, color } = req.body;
 
@@ -83,12 +88,18 @@ export const updateLeaveType = asyncHandler(async (req, res, next) => {
 
 // DELETE /api/v1/leave-types/:id
 export const deleteLeaveType = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
-  const leaveType = await LeaveType.findOneAndDelete({ _id: req.params.id, companyId });
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
+  const filter = companyId ? { _id: req.params.id, companyId } : { _id: req.params.id };
+  const leaveType = await LeaveType.findOne(filter);
 
   if (!leaveType) {
     return next(new ApiError(404, 'Leave category not found'));
   }
+
+  assertSameTenant(req, leaveType.companyId);
+
+  await LeaveType.deleteOne({ _id: leaveType._id, companyId: leaveType.companyId });
 
   res.json(ApiResponse.success(null, 'Leave category deleted successfully'));
 });

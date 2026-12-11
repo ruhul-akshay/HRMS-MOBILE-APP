@@ -173,25 +173,22 @@ export const createCompany = asyncHandler(async (req, res, next) => {
     const adminLastName = req.body.adminLastName || (req.body.contactName ? req.body.contactName.split(' ').slice(1).join(' ') : (name || 'User'));
 
     let adminUser = await User.findOne({ email: adminEmail });
-    if (!adminUser) {
-      adminUser = await User.create({
-        employeeId: `ADM-${Date.now().toString().slice(-4)}`,
-        firstName: adminFirstName,
-        lastName: adminLastName || 'Admin',
-        email: adminEmail,
-        password: rawPassword,
-        role: ROLES.ADMIN,
-        companyId: company._id,
-        designation: 'Company Administrator',
-        phone: req.body.phone || '+91 98765 00000',
-        isActive: true
-      });
-    } else {
-      adminUser.companyId = company._id;
-      adminUser.role = ROLES.ADMIN;
-      adminUser.password = rawPassword;
-      await adminUser.save();
+    if (adminUser) {
+      return next(new ApiError(409, `An account with email "${adminEmail}" already exists in the platform`));
     }
+
+    adminUser = await User.create({
+      employeeId: `ADM-${Date.now().toString().slice(-4)}`,
+      firstName: adminFirstName,
+      lastName: adminLastName || 'Admin',
+      email: adminEmail,
+      password: rawPassword,
+      role: ROLES.ADMIN,
+      companyId: company._id,
+      designation: 'Company Administrator',
+      phone: req.body.phone || '+91 98765 00000',
+      isActive: true
+    });
 
     company.email = adminEmail;
     await company.save();

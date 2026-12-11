@@ -1,44 +1,67 @@
-import React, { useState, useEffect } from 'react';
-import { CalendarCheck2, RefreshCw, Clock } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { CalendarCheck2, RefreshCw, Clock, CheckCircle2, XCircle, Hourglass } from 'lucide-react';
 import { Button } from '@/components/common/Button';
 import { AttendancePunchCard } from '@/components/employee/attendance/AttendancePunchCard';
 import { AttendanceCalendarMatrix } from '@/components/employee/attendance/AttendanceCalendarMatrix';
 import { AttendanceHistoryTable } from '@/components/employee/attendance/AttendanceHistoryTable';
-import { RegularizationModal } from '@/components/employee/attendance/RegularizationModal';
-import { employeeAttendanceService } from '@/services/employee.service';
+import { RegularizationModal, type RegularizationInitialData } from '@/components/employee/attendance/RegularizationModal';
+import {
+  employeeAttendanceService,
+  employeeRegularizationService,
+  type RegularizationRequest,
+} from '@/services/employee.service';
 import type { Attendance } from '@/types';
 import { useToast } from '@/contexts/ToastContext';
+import { formatDate } from '@/utils/formatters';
 
 export const EmployeeAttendancePage: React.FC = () => {
   const { success } = useToast();
+  const now = new Date();
+  const [selectedYear, setSelectedYear] = useState(now.getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState(now.getMonth());
+
   const [isCheckedIn, setIsCheckedIn] = useState(false);
   const [records, setRecords] = useState<Attendance[]>([]);
+  const [regularizations, setRegularizations] = useState<RegularizationRequest[]>([]);
   const [loading, setLoading] = useState(false);
   const [isRegModalOpen, setIsRegModalOpen] = useState(false);
+  const [regPrefill, setRegPrefill] = useState<RegularizationInitialData | null>(null);
 
-  const fetchAttendance = async () => {
+  const fetchAttendance = useCallback(async () => {
     try {
       setLoading(true);
-      const [histRes, todayRes] = await Promise.allSettled([
-        employeeAttendanceService.getMyAttendance(),
+      const startDate = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-01`;
+      const lastDay = new Date(selectedYear, selectedMonth + 1, 0).getDate();
+      const endDate = `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+
+      const [histRes, todayRes, regRes] = await Promise.allSettled([
+        employeeAttendanceService.getMyAttendance({ startDate, endDate, limit: 45 }),
         employeeAttendanceService.getTodayStatus(),
+        employeeRegularizationService.getMyRequests({ limit: 50 }),
       ]);
-      if (histRes.status === 'fulfilled' && Array.isArray(histRes.value?.data)) {
-        setRecords(histRes.value.data);
+
+      if (histRes.status === 'fulfilled') {
+        const raw = histRes.value?.data;
+        const list = Array.isArray(raw) ? raw : raw?.attendance || [];
+        setRecords(Array.isArray(list) ? list : []);
       }
       if (todayRes.status === 'fulfilled' && todayRes.value?.data) {
-        setIsCheckedIn(Boolean(todayRes.value.data.checkIn && !todayRes.value.data.checkOut));
+        const att = todayRes.value.data.attendance || todayRes.value.data;
+        setIsCheckedIn(Boolean(att?.checkIn && !att?.checkOut));
+      }
+      if (regRes.status === 'fulfilled' && regRes.value?.data?.regularizations) {
+        setRegularizations(regRes.value.data.regularizations);
       }
     } catch {
       setRecords([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedYear, selectedMonth]);
 
   useEffect(() => {
     fetchAttendance();
-  }, []);
+  }, [fetchAttendance]);
 
   const handlePunchToggle = async (status: boolean, workMode: string, selfie?: string) => {
     try {
@@ -58,6 +81,11 @@ export const EmployeeAttendancePage: React.FC = () => {
     }
   };
 
+  const openRegularizationWithPrefill = (prefill?: RegularizationInitialData) => {
+    setRegPrefill(prefill || null);
+    setIsRegModalOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -74,7 +102,7 @@ export const EmployeeAttendancePage: React.FC = () => {
             My Attendance & Timesheets
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Log daily check-in / check-out with biometric selfie, GPS office verification, and inspect monthly calendar attendance
+            Swipe or select any day to inspect attendance, fix missing/wrong punches, and track Manager ➔ HR approvals
           </p>
         </div>
 
@@ -83,7 +111,7 @@ export const EmployeeAttendancePage: React.FC = () => {
             variant="outline"
             size="sm"
             icon={<Clock className="w-4 h-4 text-indigo-600" />}
-            onClick={() => setIsRegModalOpen(true)}
+            onClick={() => openRegularizationWithPrefill()}
           >
             Request Regularization
           </Button>
@@ -105,8 +133,66 @@ export const EmployeeAttendancePage: React.FC = () => {
         onPunchToggle={handlePunchToggle}
       />
 
-      {/* Calendar Month Matrix */}
-      <AttendanceCalendarMatrix />
+      {/* Swipeable Calendar Month Matrix */}
+      <AttendanceCalendarMatrix
+        records={records}
+        regularizations={regularizations}
+        year={selectedYear}
+        month={selectedMonth}
+        onMonthChange={(y, m) => {
+          setSelectedYear(y);
+          setSelectedMonth(m);
+        }}
+        onRequestRegularization={(prefill) => openRegularizationWithPrefill(prefill)}
+      />
+
+      {/* 2-Tier Regularization Requests Tracker */}
+      {regularizations.length > 0 && (
+        <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              My Attendance Update Requests (Manager ➔ HR)
+            </h3>
+            <span className="text-xs text-slate-500">{regularizations.length} requests</span>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {regularizations.slice(0, 6).map((reg) => (
+              <div key={reg._id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      {formatDate(reg.date)}
+                    </span>
+                    <span className="text-slate-600 dark:text-slate-400">
+                      {reg.requestedStatus?.toUpperCase()} ({reg.requestedCheckIn || '09:30'} - {reg.requestedCheckOut || '18:30'}) • {reg.workType}
+                    </span>
+                  </div>
+                  <p className="text-slate-500 mt-0.5">&ldquo;{reg.reason}&rdquo;</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {reg.status === 'approved' ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                      <CheckCircle2 className="w-3.5 h-3.5" /> Approved (Manager & HR)
+                    </span>
+                  ) : reg.status === 'rejected' ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold text-[11px]">
+                      <XCircle className="w-3.5 h-3.5" /> Rejected
+                    </span>
+                  ) : reg.status === 'pending_hr' ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 font-bold text-[11px]">
+                      <Hourglass className="w-3.5 h-3.5" /> Step 2: Pending HR
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 font-bold text-[11px]">
+                      <Hourglass className="w-3.5 h-3.5" /> Step 1: Pending Manager
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Historical Punch Log Table */}
       <AttendanceHistoryTable records={records} />
@@ -114,8 +200,12 @@ export const EmployeeAttendancePage: React.FC = () => {
       {/* Attendance Regularization Modal */}
       <RegularizationModal
         isOpen={isRegModalOpen}
-        onClose={() => setIsRegModalOpen(false)}
+        onClose={() => {
+          setIsRegModalOpen(false);
+          setRegPrefill(null);
+        }}
         onSuccess={fetchAttendance}
+        initialData={regPrefill}
       />
     </div>
   );

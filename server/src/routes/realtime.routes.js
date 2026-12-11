@@ -1,5 +1,5 @@
 import express from 'express';
-import { protect } from '../middleware/auth.js';
+import { protect, extractCompanyId } from '../middleware/auth.js';
 import realtimeHub from '../services/realtime.service.js';
 
 const router = express.Router();
@@ -21,7 +21,7 @@ router.get('/stream', protect, (req, res) => {
   res.flushHeaders?.();
 
   // Register client in RealtimeHub
-  const companyId = req.companyId || req.user?.companyId;
+  const companyId = extractCompanyId(req.companyId || req.user?.companyId);
   realtimeHub.addClient(companyId, req.user, res);
 });
 

@@ -4,11 +4,11 @@ import {
   getOrganizationRoleUsers,
   updateUserPermissions,
 } from '../controllers/rolePermission.controller.js';
-import { protect, adminOnly, managerOnly } from '../middleware/auth.js';
+import { protect, adminOnly, managerOnly, requireTenant } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 // View role matrix
 router.get('/matrix', getRoleMatrix);

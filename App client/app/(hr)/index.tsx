@@ -28,6 +28,7 @@ import DonutChart from '@/src/components/common/DonutChart';
 import TrendChart from '@/src/components/common/TrendChart';
 import PendingLeavesList from '@/src/features/dashboard/PendingLeavesList';
 import QuickActionsGrid from '@/src/features/dashboard/QuickActionsGrid';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 import { useTheme } from '@/src/contexts/ThemeContext';
 
 function HRDashboardScreenContent() {
@@ -260,17 +261,10 @@ function HRDashboardScreenContent() {
             {/* Profile Avatar with Chevron Indicator */}
             <Pressable
               style={styles.avatarWrap}
-              onPress={() => router.push('/(hr)/admin-profile' as any)}
+              onPress={() => router.navigate('/(hr)/admin-profile' as any)}
               hitSlop={8}
             >
-              <Image
-                source={{
-                  uri:
-                    user?.avatar ||
-                    'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-                }}
-                style={styles.avatarImg}
-              />
+              <UserAvatar uri={user?.avatar} size={48} style={styles.avatarImg} />
               <View style={styles.avatarChevronBadge}>
                 <Ionicons name="chevron-down" size={10} color="#FFFFFF" />
               </View>

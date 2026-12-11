@@ -2,7 +2,7 @@ import Holiday from '../models/Holiday.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
 
 export const getAllHolidays = asyncHandler(async (req, res) => {
@@ -22,23 +22,13 @@ export const getHolidayById = asyncHandler(async (req, res, next) => {
   const holiday = await Holiday.findById(req.params.id);
   if (!holiday) return next(new ApiError(404, 'Holiday not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && holiday.companyId && req.companyId) {
-    if (holiday.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Holiday belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, holiday.companyId, 'Access denied: Holiday belongs to another organization');
 
   res.status(200).json(ApiResponse.success(holiday));
 });
 
 export const createHoliday = asyncHandler(async (req, res, next) => {
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  const companyId = isSuperAdmin ? (req.body.companyId || req.companyId) : req.companyId;
-
-  if (!companyId) {
-    return next(new ApiError(400, 'Organization ID is required to create a holiday'));
-  }
+  const companyId = resolveTenantId(req);
 
   const holiday = await Holiday.create({
     ...req.body,
@@ -52,11 +42,7 @@ export const updateHoliday = asyncHandler(async (req, res, next) => {
   if (!targetHoliday) return next(new ApiError(404, 'Holiday not found'));
 
   const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && targetHoliday.companyId && req.companyId) {
-    if (targetHoliday.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Holiday belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetHoliday.companyId, 'Access denied: Holiday belongs to another organization');
 
   const updates = { ...req.body };
   if (!isSuperAdmin) delete updates.companyId;
@@ -69,12 +55,7 @@ export const deleteHoliday = asyncHandler(async (req, res, next) => {
   const targetHoliday = await Holiday.findById(req.params.id);
   if (!targetHoliday) return next(new ApiError(404, 'Holiday not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && targetHoliday.companyId && req.companyId) {
-    if (targetHoliday.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Holiday belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetHoliday.companyId, 'Access denied: Holiday belongs to another organization');
 
   await Holiday.findByIdAndDelete(req.params.id);
   res.status(200).json(ApiResponse.success(null, 'Holiday deleted'));

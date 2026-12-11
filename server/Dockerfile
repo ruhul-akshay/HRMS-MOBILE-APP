@@ -8,6 +8,7 @@ RUN npm ci --omit=dev
 COPY . .
 
 ENV NODE_ENV=production
-EXPOSE 5002
+ENV PORT=80
+EXPOSE 80
 
 CMD ["npm", "start"]

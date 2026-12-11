@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,7 @@ import {
   ActivityIndicator,
   TextInput,
 } from 'react-native';
+import dayjs from 'dayjs';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -20,6 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/src/contexts/AuthContext';
 import { COLORS, SPACING, BORDER_RADIUS, TYPOGRAPHY, SHADOWS } from '@/src/constants/theme';
 import { ErrorBoundary } from '@/src/components/ui/ErrorBoundary';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 import AttendanceSummaryCard from '@/src/features/attendance/AttendanceSummaryCard';
 import CheckInButton, { WorkMode } from '@/src/features/attendance/CheckInButton';
 import SelfieCaptureModal from '@/src/features/attendance/SelfieCaptureModal';
@@ -27,7 +29,9 @@ import AttendanceHistoryList from '@/src/features/attendance/AttendanceHistoryLi
 import ActiveAttendanceRulesBar from '@/src/features/attendance/ActiveAttendanceRulesBar';
 import WorkingTimeCounter from '@/src/features/attendance/WorkingTimeCounter';
 import GeofenceBadge from '@/src/features/attendance/GeofenceBadge';
+import SwipeDayAttendanceCard from '@/src/features/attendance/SwipeDayAttendanceCard';
 import { attendanceService } from '@/src/services/attendance.service';
+import { regularizationService, MobileRegularization } from '@/src/services/regularization.service';
 import {
   calculateDistanceMeters,
   getCurrentDeviceLocation,
@@ -35,106 +39,85 @@ import {
 } from '@/src/utils/location';
 import { Attendance, AttendanceConfig, TodayAttendanceStatusPayload, HomeLocation } from '@/src/types';
 
-// Calendar Matrix for May 2024
-interface CalendarDay {
+interface CalendarDayCell {
   day: number;
+  dateStr: string;
   isCurrentMonth: boolean;
-  status?: 'present' | 'half_day' | 'absent' | 'leave';
+  status?: string;
   isWeekend?: boolean;
-  isLeaveWeekend?: boolean;
-  isSelected?: boolean;
+  hasPendingReg?: boolean;
 }
 
-const MAY_2024_CALENDAR: CalendarDay[] = [
-  // Week 1
-  { day: 29, isCurrentMonth: false },
-  { day: 30, isCurrentMonth: false },
-  { day: 1, isCurrentMonth: true, status: 'present' },
-  { day: 2, isCurrentMonth: true, status: 'present' },
-  { day: 3, isCurrentMonth: true, status: 'present' },
-  { day: 4, isCurrentMonth: true, status: 'present' },
-  { day: 5, isCurrentMonth: true, isWeekend: false },
-  // Week 2
-  { day: 6, isCurrentMonth: true, status: 'present' },
-  { day: 7, isCurrentMonth: true, status: 'present' },
-  { day: 8, isCurrentMonth: true, status: 'present' },
-  { day: 9, isCurrentMonth: true, status: 'present' },
-  { day: 10, isCurrentMonth: true, status: 'present' },
-  { day: 11, isCurrentMonth: true, status: 'half_day' },
-  { day: 12, isCurrentMonth: true, isWeekend: true },
-  // Week 3
-  { day: 13, isCurrentMonth: true, status: 'present' },
-  { day: 14, isCurrentMonth: true, status: 'present' },
-  { day: 15, isCurrentMonth: true, status: 'present' },
-  { day: 16, isCurrentMonth: true, status: 'present' },
-  { day: 17, isCurrentMonth: true, status: 'present' },
-  { day: 18, isCurrentMonth: true, isWeekend: true },
-  { day: 19, isCurrentMonth: true, isWeekend: true },
-  // Week 4
-  { day: 20, isCurrentMonth: true, isSelected: true },
-  { day: 21, isCurrentMonth: true },
-  { day: 22, isCurrentMonth: true },
-  { day: 23, isCurrentMonth: true },
-  { day: 24, isCurrentMonth: true },
-  { day: 25, isCurrentMonth: true, isLeaveWeekend: true },
-  { day: 26, isCurrentMonth: true, isLeaveWeekend: true },
-  // Week 5
-  { day: 27, isCurrentMonth: true },
-  { day: 28, isCurrentMonth: true },
-  { day: 29, isCurrentMonth: true },
-  { day: 30, isCurrentMonth: true },
-  { day: 31, isCurrentMonth: true },
-  { day: 1, isCurrentMonth: false },
-  { day: 2, isCurrentMonth: false },
-];
+function buildMonthCalendar(
+  year: number,
+  month: number,
+  attendanceByDate: Record<string, Attendance>,
+  regularizationByDate: Record<string, MobileRegularization>
+): CalendarDayCell[] {
+  const firstDay = new Date(year, month, 1);
+  // Monday-first grid: Mon=0 .. Sun=6
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const prevMonthDays = new Date(year, month, 0).getDate();
 
-const DEFAULT_ATTENDANCE_HISTORY: Attendance[] = [
-  {
-    id: '1',
-    date: '2024-05-20',
-    checkIn: '2024-05-20T09:15:00',
-    status: 'present',
-    workMode: 'office',
-  },
-  {
-    id: 'wfh-1',
-    date: '2024-05-23',
-    checkIn: '2024-05-23T09:00:00',
-    checkOut: '2024-05-23T18:00:00',
-    status: 'wfh',
-    workMode: 'wfh',
-  },
-  {
-    id: '2',
-    date: '2024-05-21',
-    checkIn: '2024-05-21T09:20:00',
-    checkOut: '2024-05-21T13:30:00',
-    status: 'half_day',
-    workMode: 'office',
-  },
-  {
-    id: '3',
-    date: '2024-05-22',
-    checkIn: '2024-05-22T09:05:00',
-    status: 'present',
-    workMode: 'office',
-  },
-  {
-    id: '4',
-    date: '2024-05-18',
-    checkIn: '',
-    status: 'absent',
-    workMode: 'office',
-  },
-];
+  const cells: CalendarDayCell[] = [];
+
+  for (let i = startOffset - 1; i >= 0; i--) {
+    const d = prevMonthDays - i;
+    const prevDate = dayjs(new Date(year, month - 1, d)).format('YYYY-MM-DD');
+    cells.push({ day: d, dateStr: prevDate, isCurrentMonth: false });
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateObj = new Date(year, month, day);
+    const dateStr = dayjs(dateObj).format('YYYY-MM-DD');
+    const dow = dateObj.getDay();
+    const isWeekend = dow === 0 || dow === 6;
+    const att = attendanceByDate[dateStr];
+    const reg = regularizationByDate[dateStr];
+    const hasPendingReg = Boolean(reg && ['pending', 'pending_manager', 'pending_hr'].includes(reg.status));
+
+    cells.push({
+      day,
+      dateStr,
+      isCurrentMonth: true,
+      status: att?.status,
+      isWeekend,
+      hasPendingReg,
+    });
+  }
+
+  const trailing = (7 - (cells.length % 7)) % 7;
+  for (let i = 1; i <= trailing; i++) {
+    const nextDate = dayjs(new Date(year, month + 1, i)).format('YYYY-MM-DD');
+    cells.push({ day: i, dateStr: nextDate, isCurrentMonth: false });
+  }
+
+  return cells;
+}
 
 function CalendarView({
+  year,
+  month,
   selectedDay,
   setSelectedDay,
+  attendanceByDate,
+  regularizationByDate,
 }: {
+  year: number;
+  month: number;
   selectedDay: number;
   setSelectedDay: (d: number) => void;
+  attendanceByDate: Record<string, Attendance>;
+  regularizationByDate: Record<string, MobileRegularization>;
 }) {
+  const cells = useMemo(
+    () => buildMonthCalendar(year, month, attendanceByDate, regularizationByDate),
+    [year, month, attendanceByDate, regularizationByDate]
+  );
+
+  const todayStr = dayjs().format('YYYY-MM-DD');
+
   return (
     <View style={styles.calendarCard}>
       <View style={styles.calendarHeaderRow}>
@@ -145,11 +128,26 @@ function CalendarView({
         ))}
       </View>
       <View style={styles.calendarGrid}>
-        {MAY_2024_CALENDAR.map((item, index) => {
+        {cells.map((item, index) => {
           const isSelected = selectedDay === item.day && item.isCurrentMonth;
+          const isToday = item.isCurrentMonth && item.dateStr === todayStr;
+          const isMissingPast =
+            item.isCurrentMonth &&
+            !item.status &&
+            !item.isWeekend &&
+            item.dateStr < todayStr;
+
+          let dotColor: string | null = null;
+          if (item.hasPendingReg) dotColor = '#2563EB';
+          else if (item.status === 'present') dotColor = COLORS.success;
+          else if (item.status === 'wfh' || item.status === 'work_from_home') dotColor = '#7C3AED';
+          else if (item.status === 'half_day' || item.status === 'late') dotColor = COLORS.warning;
+          else if (item.status === 'absent' || isMissingPast) dotColor = COLORS.error;
+          else if (item.status === 'on_leave') dotColor = COLORS.secondary;
+
           return (
             <Pressable
-              key={index}
+              key={`${item.dateStr}-${index}`}
               style={styles.dayCell}
               onPress={() => {
                 if (item.isCurrentMonth) setSelectedDay(item.day);
@@ -159,7 +157,7 @@ function CalendarView({
                 style={[
                   styles.dayCircle,
                   isSelected && styles.dayCircleSelected,
-                  item.day === 21 && item.isCurrentMonth && !isSelected && styles.dayCircleLightSelected,
+                  isToday && !isSelected && styles.dayCircleLightSelected,
                 ]}
               >
                 <Text
@@ -167,7 +165,6 @@ function CalendarView({
                     styles.dayNumberText,
                     !item.isCurrentMonth && styles.dayNumberMuted,
                     item.isWeekend && item.isCurrentMonth && !isSelected && styles.dayNumberWeekend,
-                    item.isLeaveWeekend && item.isCurrentMonth && !isSelected && styles.dayNumberLeaveWeekend,
                     isSelected && styles.dayNumberSelected,
                   ]}
                 >
@@ -175,10 +172,7 @@ function CalendarView({
                 </Text>
               </View>
               <View style={styles.dotContainer}>
-                {item.status === 'present' && <View style={[styles.statusDot, { backgroundColor: COLORS.success }]} />}
-                {item.status === 'half_day' && <View style={[styles.statusDot, { backgroundColor: COLORS.warning }]} />}
-                {item.status === 'absent' && <View style={[styles.statusDot, { backgroundColor: COLORS.error }]} />}
-                {item.status === 'leave' && <View style={[styles.statusDot, { backgroundColor: COLORS.secondary }]} />}
+                {dotColor && <View style={[styles.statusDot, { backgroundColor: dotColor }]} />}
               </View>
             </Pressable>
           );
@@ -190,16 +184,20 @@ function CalendarView({
           <Text style={styles.legendText}>Present</Text>
         </View>
         <View style={styles.legendItem}>
+          <View style={[styles.legendDot, { backgroundColor: '#7C3AED' }]} />
+          <Text style={styles.legendText}>WFH</Text>
+        </View>
+        <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: COLORS.warning }]} />
-          <Text style={styles.legendText}>Half Day</Text>
+          <Text style={styles.legendText}>Half/Late</Text>
         </View>
         <View style={styles.legendItem}>
           <View style={[styles.legendDot, { backgroundColor: COLORS.error }]} />
-          <Text style={styles.legendText}>Absent</Text>
+          <Text style={styles.legendText}>Miss/Abs</Text>
         </View>
         <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: COLORS.secondary }]} />
-          <Text style={styles.legendText}>Leave</Text>
+          <View style={[styles.legendDot, { backgroundColor: '#2563EB' }]} />
+          <Text style={styles.legendText}>Pending</Text>
         </View>
       </View>
     </View>
@@ -211,8 +209,10 @@ export default function EmployeeAttendanceScreen() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
 
-  const [selectedMonth, setSelectedMonth] = useState('May 2024');
-  const [selectedDay, setSelectedDay] = useState<number>(20);
+  const now = new Date();
+  const [selectedYear, setSelectedYear] = useState<number>(now.getFullYear());
+  const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(now.getMonth());
+  const [selectedDay, setSelectedDay] = useState<number>(now.getDate());
   const [showMonthPicker, setShowMonthPicker] = useState(false);
 
   // Dynamic Rule Configuration & Attendance States
@@ -220,7 +220,9 @@ export default function EmployeeAttendanceScreen() {
   const [todayAttendance, setTodayAttendance] = useState<Attendance | null>(null);
   const [todayStatusData, setTodayStatusData] = useState<TodayAttendanceStatusPayload | null>(null);
   const [checkInStatus, setCheckInStatus] = useState<'checked_in' | 'checked_out' | 'not_checked_in'>('not_checked_in');
-  const [historyRecords, setHistoryRecords] = useState<Attendance[]>(DEFAULT_ATTENDANCE_HISTORY);
+  const [historyRecords, setHistoryRecords] = useState<Attendance[]>([]);
+  const [monthRecords, setMonthRecords] = useState<Attendance[]>([]);
+  const [regularizations, setRegularizations] = useState<MobileRegularization[]>([]);
   const [showSelfieCapture, setShowSelfieCapture] = useState(false);
   const [pendingWorkMode, setPendingWorkMode] = useState<WorkMode>('office');
   const [pendingAction, setPendingAction] = useState<'check_in' | 'check_out'>('check_in');
@@ -246,7 +248,61 @@ export default function EmployeeAttendanceScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
 
-  const monthsList = ['May 2024', 'June 2024', 'July 2024', 'August 2024', 'September 2024'];
+  const monthOptions = useMemo(() => {
+    const base = new Date();
+    const list: { label: string; year: number; month: number }[] = [];
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(base.getFullYear(), base.getMonth() - i, 1);
+      list.push({
+        label: dayjs(d).format('MMMM YYYY'),
+        year: d.getFullYear(),
+        month: d.getMonth(),
+      });
+    }
+    return list;
+  }, []);
+
+  const selectedMonthLabel = useMemo(
+    () => dayjs(new Date(selectedYear, selectedMonthIdx, 1)).format('MMMM YYYY'),
+    [selectedYear, selectedMonthIdx]
+  );
+
+  const attendanceByDate = useMemo(() => {
+    const map: Record<string, Attendance> = {};
+    for (const r of monthRecords) {
+      if (r?.date) {
+        map[dayjs(r.date).format('YYYY-MM-DD')] = r;
+      }
+    }
+    return map;
+  }, [monthRecords]);
+
+  const regularizationByDate = useMemo(() => {
+    const map: Record<string, MobileRegularization> = {};
+    for (const reg of regularizations) {
+      if (reg?.date) {
+        const key = dayjs(reg.date).format('YYYY-MM-DD');
+        if (!map[key]) {
+          map[key] = reg;
+        }
+      }
+    }
+    return map;
+  }, [regularizations]);
+
+  const monthSummary = useMemo(() => {
+    let present = 0;
+    let wfh = 0;
+    let late = 0;
+    let absent = 0;
+    for (const r of monthRecords) {
+      if (r.status === 'present') present++;
+      else if (r.status === 'wfh' || r.status === 'work_from_home') wfh++;
+      else if (r.status === 'late') late++;
+      else if (r.status === 'absent') absent++;
+    }
+    return { present, wfh, late, absent };
+  }, [monthRecords]);
 
   const userName = user ? `${user.firstName} ${user.lastName}` : 'Ruhul Amin';
   const userDesignation = user?.designation || 'Software Engineer';
@@ -373,16 +429,37 @@ export default function EmployeeAttendanceScreen() {
       // Evaluate device location against current mode & config
       evaluateLocation(fetchedConfig, fetchedStatus);
 
-      // 3. Fetch User Attendance History
+      // 3. Fetch User Attendance History & Selected Month Records + Regularizations
       try {
-        const myAttRes = await attendanceService.getMyAttendance({ limit: 15 });
-        if (myAttRes?.data) {
-          const list = Array.isArray(myAttRes.data)
-            ? myAttRes.data
-            : (myAttRes.data as any).attendance || [];
-          if (Array.isArray(list) && list.length > 0) {
+        const monthStart = dayjs(new Date(selectedYear, selectedMonthIdx, 1)).format('YYYY-MM-DD');
+        const monthEnd = dayjs(new Date(selectedYear, selectedMonthIdx + 1, 0)).format('YYYY-MM-DD');
+
+        const [myAttRes, monthAttRes, regRes] = await Promise.allSettled([
+          attendanceService.getMyAttendance({ limit: 15 }),
+          attendanceService.getMyAttendance({ startDate: monthStart, endDate: monthEnd, limit: 45 }),
+          regularizationService.getMyRegularizations({ limit: 60 }),
+        ]);
+
+        if (myAttRes.status === 'fulfilled' && myAttRes.value?.data) {
+          const list = Array.isArray(myAttRes.value.data)
+            ? myAttRes.value.data
+            : (myAttRes.value.data as any).attendance || [];
+          if (Array.isArray(list)) {
             setHistoryRecords(list);
           }
+        }
+
+        if (monthAttRes.status === 'fulfilled' && monthAttRes.value?.data) {
+          const list = Array.isArray(monthAttRes.value.data)
+            ? monthAttRes.value.data
+            : (monthAttRes.value.data as any).attendance || [];
+          if (Array.isArray(list)) {
+            setMonthRecords(list);
+          }
+        }
+
+        if (regRes.status === 'fulfilled' && regRes.value?.data?.regularizations) {
+          setRegularizations(regRes.value.data.regularizations);
         }
       } catch (histErr) {
         console.warn('[Attendance] History fetch error:', histErr);
@@ -392,7 +469,7 @@ export default function EmployeeAttendanceScreen() {
     } finally {
       setLoading(false);
     }
-  }, [evaluateLocation]);
+  }, [evaluateLocation, selectedYear, selectedMonthIdx]);
 
   useEffect(() => {
     loadAttendanceData();
@@ -647,14 +724,7 @@ export default function EmployeeAttendanceScreen() {
             <View style={styles.heroCardContent}>
               <View style={styles.avatarSection}>
                 <View style={styles.avatarContainer}>
-                  <Image
-                    source={{
-                      uri:
-                        user?.avatar ||
-                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
-                    }}
-                    style={styles.avatarImage}
-                  />
+                  <UserAvatar uri={user?.avatar} size={56} />
                 </View>
                 <View style={styles.employeeInfo}>
                   <Text style={styles.employeeName} numberOfLines={1}>
@@ -906,28 +976,62 @@ export default function EmployeeAttendanceScreen() {
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>Monthly Overview</Text>
             <Pressable style={styles.monthSelector} onPress={() => setShowMonthPicker(true)}>
-              <Text style={styles.monthSelectorText}>{selectedMonth}</Text>
+              <Text style={styles.monthSelectorText}>{selectedMonthLabel}</Text>
               <Ionicons name="chevron-down" size={14} color={COLORS.primary} />
             </Pressable>
           </View>
 
-          <AttendanceSummaryCard present={18} absent={1} late={2} wfh={2} workingDays={22} />
+          <AttendanceSummaryCard
+            present={monthSummary.present}
+            absent={monthSummary.absent}
+            late={monthSummary.late}
+            wfh={monthSummary.wfh}
+            workingDays={monthRecords.length}
+          />
 
-          <CalendarView selectedDay={selectedDay} setSelectedDay={setSelectedDay} />
+          <CalendarView
+            year={selectedYear}
+            month={selectedMonthIdx}
+            selectedDay={selectedDay}
+            setSelectedDay={setSelectedDay}
+            attendanceByDate={attendanceByDate}
+            regularizationByDate={regularizationByDate}
+          />
+
+          {/* Swipeable Selected Day Viewer & Regularization Updater */}
+          <SwipeDayAttendanceCard
+            year={selectedYear}
+            month={selectedMonthIdx}
+            selectedDay={selectedDay}
+            onSelectDay={setSelectedDay}
+            attendanceByDate={attendanceByDate}
+            regularizationByDate={regularizationByDate}
+            onRegularizeSuccess={loadAttendanceData}
+          />
 
           {/* Attendance History */}
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>Attendance History</Text>
             <Pressable
               style={styles.viewAllBtn}
-              onPress={() => Alert.alert('Attendance History', 'Showing all recent logs.')}
+              onPress={() => router.push('/(employee)/regularization' as any)}
             >
-              <Text style={styles.viewAllText}>View All</Text>
+              <Text style={styles.viewAllText}>Regularizations</Text>
               <Ionicons name="chevron-forward" size={14} color={COLORS.primary} />
             </Pressable>
           </View>
 
-          <AttendanceHistoryList records={historyRecords} />
+          <AttendanceHistoryList
+            records={historyRecords}
+            onItemPress={(rec) => {
+              if (!rec?.date) return;
+              const d = dayjs(rec.date);
+              if (!d.isValid()) return;
+              setSelectedYear(d.year());
+              setSelectedMonthIdx(d.month());
+              setSelectedDay(d.date());
+            }}
+          />
         </ScrollView>
 
         {/* Month Picker Modal */}
@@ -935,21 +1039,28 @@ export default function EmployeeAttendanceScreen() {
           <Pressable style={styles.modalBackdrop} onPress={() => setShowMonthPicker(false)}>
             <View style={styles.monthPickerCard}>
               <Text style={styles.monthPickerTitle}>Select Month</Text>
-              {monthsList.map((m) => (
-                <Pressable
-                  key={m}
-                  style={[styles.monthOption, selectedMonth === m && styles.monthOptionActive]}
-                  onPress={() => {
-                    setSelectedMonth(m);
-                    setShowMonthPicker(false);
-                  }}
-                >
-                  <Text style={[styles.monthOptionText, selectedMonth === m && styles.monthOptionTextActive]}>
-                    {m}
-                  </Text>
-                  {selectedMonth === m && <Ionicons name="checkmark-circle" size={20} color={COLORS.primary} />}
-                </Pressable>
-              ))}
+              <ScrollView style={{ maxHeight: 340 }}>
+                {monthOptions.map((m) => {
+                  const isActive = selectedYear === m.year && selectedMonthIdx === m.month;
+                  return (
+                    <Pressable
+                      key={m.label}
+                      style={[styles.monthOption, isActive && styles.monthOptionActive]}
+                      onPress={() => {
+                        setSelectedYear(m.year);
+                        setSelectedMonthIdx(m.month);
+                        setSelectedDay(1);
+                        setShowMonthPicker(false);
+                      }}
+                    >
+                      <Text style={[styles.monthOptionText, isActive && styles.monthOptionTextActive]}>
+                        {m.label}
+                      </Text>
+                      {isActive && <Ionicons name="checkmark-circle" size={20} color={COLORS.primary} />}
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
             </View>
           </Pressable>
         </Modal>

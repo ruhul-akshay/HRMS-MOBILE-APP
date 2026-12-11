@@ -36,6 +36,8 @@ const attendanceSchema = new mongoose.Schema({
   },
   selfieImage: String,
   checkOutSelfieImage: String,
+  isRegularized: { type: Boolean, default: false },
+  regularizationId: { type: mongoose.Schema.Types.ObjectId, ref: 'AttendanceRegularization' },
   notes: String
 }, { timestamps: true });
 

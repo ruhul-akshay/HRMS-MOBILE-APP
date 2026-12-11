@@ -58,6 +58,13 @@ interface PendingRequest {
   dates?: string;
   totalDays?: number;
   amount?: number;
+  requestedCheckIn?: string;
+  requestedCheckOut?: string;
+  requestedStatus?: string;
+  workType?: string;
+  originalStatus?: string;
+  originalCheckIn?: string;
+  originalCheckOut?: string;
   reason?: string;
   status: string;
   approvalStage?: string;
@@ -570,6 +577,16 @@ export default function ManagerTeamScreen() {
                       <Ionicons name="cash-outline" size={14} color="#059669" />
                       <Text style={[styles.requestDetailText, { color: '#047857', fontWeight: '700' }]}>
                         ₹{req.amount.toLocaleString('en-IN')}
+                      </Text>
+                    </View>
+                  )}
+
+                  {req.requestType === 'regularization' && (
+                    <View style={styles.requestDetailRow}>
+                      <Ionicons name="time-outline" size={14} color="#2563EB" />
+                      <Text style={[styles.requestDetailText, { color: '#1E40AF', fontWeight: '600' }]}>
+                        {req.originalStatus ? `${req.originalStatus.toUpperCase()} (${req.originalCheckIn || '--'} - ${req.originalCheckOut || '--'}) ➔ ` : ''}
+                        {(req.requestedStatus || 'present').toUpperCase()} ({req.requestedCheckIn || '09:30'} - {req.requestedCheckOut || '18:30'})
                       </Text>
                     </View>
                   )}

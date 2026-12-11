@@ -5,7 +5,7 @@ import AuditLog from '../models/AuditLog.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 import { getPaginationParams } from '../utils/helpers.js';
 
 // POST /api/v1/expenses
@@ -16,7 +16,7 @@ export const submitExpense = asyncHandler(async (req, res, next) => {
   }
   if (amount <= 0) return next(new ApiError(400, 'Amount must be positive'));
 
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const expense = await Expense.create({
     user: req.user.id, companyId, title, category, amount,
     expenseDate, description, receipts: receipts || [],
@@ -46,6 +46,7 @@ export const submitExpense = asyncHandler(async (req, res, next) => {
 export const getMyExpenses = asyncHandler(async (req, res) => {
   const { page, limit, skip } = getPaginationParams(req.query);
   const query = { user: req.user.id };
+  if (req.companyId) query.companyId = req.companyId;
   if (req.query.status) query.status = req.query.status;
   const [expenses, total] = await Promise.all([
     Expense.find(query).sort({ createdAt: -1 }).skip(skip).limit(limit),
@@ -74,6 +75,7 @@ export const updateExpenseStatus = asyncHandler(async (req, res, next) => {
   const { status, adminRemarks, approvedAmount } = req.body;
   const expense = await Expense.findById(req.params.id).populate('user', 'firstName lastName email');
   if (!expense) return next(new ApiError(404, 'Expense claim not found'));
+  assertSameTenant(req, expense.companyId, 'Access denied: Expense claim belongs to another organization');
 
   const approverName = `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email;
 

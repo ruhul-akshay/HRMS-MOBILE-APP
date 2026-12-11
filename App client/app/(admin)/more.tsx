@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/src/contexts/AuthContext';
 import api from '@/src/services/api';
 import { ENDPOINTS } from '@/src/constants/api';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 
 const THEME = {
   headerGradient: ['#2563EB', '#4338CA', '#4F46E5'] as const,
@@ -364,25 +365,18 @@ export default function AdminMoreScreen() {
 
         {/* User Card */}
         <View style={styles.profileCard}>
-          <Image
-            source={{
-              uri:
-                user?.avatar ||
-                'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200',
-            }}
-            style={styles.avatarImage}
-          />
+          <UserAvatar uri={user?.avatar} size={56} style={styles.avatarImage} />
           <View style={styles.profileInfo}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={styles.profileName}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+              <Text style={[styles.profileName, { flexShrink: 1 }]} numberOfLines={2}>
                 {user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'Administrator'}
               </Text>
               <View style={styles.rolePill}>
                 <Text style={styles.rolePillText}>{user?.role === 'hr' ? 'HR' : 'Admin'}</Text>
               </View>
             </View>
-            <Text style={styles.profileEmail}>{user?.email || ''}</Text>
-            <Text style={styles.profileOrg}>
+            <Text style={styles.profileEmail} numberOfLines={1}>{user?.email || ''}</Text>
+            <Text style={styles.profileOrg} numberOfLines={1}>
               {(typeof user?.companyId === 'object' && user?.companyId !== null && 'name' in user.companyId
                 ? user.companyId.name
                 : null) || 'Organization Workspace'}
@@ -393,7 +387,15 @@ export default function AdminMoreScreen() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 36 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: insets.bottom + 90,
+            maxWidth: 680,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
         showsVerticalScrollIndicator={false}
       >
         {/* 2. Subscription Quick Status Card */}

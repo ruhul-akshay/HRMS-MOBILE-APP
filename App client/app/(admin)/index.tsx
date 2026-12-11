@@ -29,6 +29,7 @@ import TrendChart from '@/src/components/common/TrendChart';
 import PendingLeavesList from '@/src/features/dashboard/PendingLeavesList';
 import QuickActionsGrid from '@/src/features/dashboard/QuickActionsGrid';
 import SideMenuDrawer from '@/src/components/common/SideMenuDrawer';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 import { useTheme } from '@/src/contexts/ThemeContext';
 
 function formatTimeAgo(dateString?: string | Date) {
@@ -164,13 +165,10 @@ function AdminDashboardScreenContent() {
             </Pressable>
             <Pressable
               style={styles.avatarBtn}
-              onPress={() => router.push('/(admin)/admin-profile' as any)}
+              onPress={() => router.navigate('/(admin)/admin-profile' as any)}
               hitSlop={8}
             >
-              <Image
-                source={{ uri: user?.avatar || 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=200' }}
-                style={styles.avatarImg}
-              />
+              <UserAvatar uri={user?.avatar} size={34} />
             </Pressable>
           </View>
         </View>
@@ -178,7 +176,15 @@ function AdminDashboardScreenContent() {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 80 }]}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom: insets.bottom + 80,
+            maxWidth: 720,
+            width: '100%',
+            alignSelf: 'center',
+          },
+        ]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
@@ -558,6 +564,8 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: '#FFFFFF',
     overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   avatarImg: {
     width: '100%',
@@ -765,6 +773,7 @@ const styles = StyleSheet.create({
   // Workforce Distribution (Donut + Legend)
   overviewBody: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 16,

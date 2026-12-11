@@ -11,7 +11,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { getPaginationParams, formatDate } from '../utils/helpers.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
 
 export const getAllUsers = asyncHandler(async (req, res) => {
@@ -20,25 +20,33 @@ export const getAllUsers = asyncHandler(async (req, res) => {
   // Organization Isolation: Super Admin can view all or filter by ?companyId; Admin/HR only their company
   const tenantFilter = getTenantFilter(req);
   const query = { ...tenantFilter };
+  const andConditions = [];
 
   if (req.query.search) {
-    query.$or = [
-      { firstName: new RegExp(req.query.search, 'i') },
-      { lastName: new RegExp(req.query.search, 'i') },
-      { email: new RegExp(req.query.search, 'i') },
-      { employeeId: new RegExp(req.query.search, 'i') }
-    ];
+    andConditions.push({
+      $or: [
+        { firstName: new RegExp(req.query.search, 'i') },
+        { lastName: new RegExp(req.query.search, 'i') },
+        { email: new RegExp(req.query.search, 'i') },
+        { employeeId: new RegExp(req.query.search, 'i') }
+      ]
+    });
   }
   if (req.query.department) query.department = req.query.department;
   if (req.query.role) {
     if (req.query.role === 'manager') {
-      query.$or = [
-        { role: 'manager' },
-        { designation: { $regex: /manager|lead|director|head/i } }
-      ];
+      andConditions.push({
+        $or: [
+          { role: 'manager' },
+          { designation: { $regex: /manager|lead|director|head/i } }
+        ]
+      });
     } else {
       query.role = req.query.role;
     }
+  }
+  if (andConditions.length > 0) {
+    query.$and = andConditions;
   }
   if (req.query.status !== undefined) query.isActive = req.query.status;
   if (req.query.reportingManager) query.reportingManager = req.query.reportingManager;
@@ -59,7 +67,9 @@ export const getAllUsers = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/users/my-team
 // @access  Authenticated
 export const getMyTeam = asyncHandler(async (req, res) => {
+  const tenantFilter = getTenantFilter(req);
   let team = await User.find({
+    ...tenantFilter,
     reportingManager: req.user._id,
     isActive: true
   })
@@ -199,7 +209,9 @@ export const getMyTeam = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/users/my-team-requests
 // @access  Authenticated (Manager/Reporting Manager)
 export const getMyTeamRequests = asyncHandler(async (req, res) => {
+  const tenantFilter = getTenantFilter(req);
   let team = await User.find({
+    ...tenantFilter,
     reportingManager: req.user._id,
     isActive: true
   }).select('_id').lean();
@@ -304,9 +316,17 @@ export const getMyTeamRequests = asyncHandler(async (req, res) => {
     ...regularizations.map(r => ({
       _id: r._id,
       requestType: 'regularization',
-      title: `Attendance Regularization (${r.workType || 'Punch Adjust'})`,
+      title: `Attendance Regularization (${r.requestedStatus?.toUpperCase() || 'PRESENT'} • ${r.workType || 'office'})`,
       user: r.user,
       dates: r.date ? new Date(r.date).toLocaleDateString() : '',
+      date: r.date,
+      requestedCheckIn: r.requestedCheckIn,
+      requestedCheckOut: r.requestedCheckOut,
+      requestedStatus: r.requestedStatus,
+      workType: r.workType,
+      originalStatus: r.originalStatus,
+      originalCheckIn: r.originalCheckIn,
+      originalCheckOut: r.originalCheckOut,
       reason: r.reason,
       status: r.status,
       approvalStage: r.approvalStage || 'manager',
@@ -339,12 +359,7 @@ export const getUserById = asyncHandler(async (req, res, next) => {
   if (!user) return next(new ApiError(404, 'User not found'));
 
   // Tenant Isolation Check
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && user.companyId && req.companyId) {
-    if (user.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: User belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, user.companyId, 'Access denied: User belongs to another organization');
 
   // Authorization check: Admin, HR, Self, OR Designated Reporting Manager
   const isSelf = req.user._id?.toString() === user._id?.toString();
@@ -368,10 +383,7 @@ export const createUser = asyncHandler(async (req, res, next) => {
   }
 
   // Set companyId strictly from session for non-Super Admin
-  const companyId = isSuperAdmin ? (req.body.companyId || null) : req.companyId;
-  if (!isSuperAdmin && !companyId) {
-    return next(new ApiError(400, 'Company ID is required to create an employee'));
-  }
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
   // Check for email collision
   const emailClean = (req.body.email || '').trim().toLowerCase();
@@ -380,12 +392,15 @@ export const createUser = asyncHandler(async (req, res, next) => {
     return next(new ApiError(409, `An account with email ${emailClean} already exists`));
   }
 
-  // Resolve Reporting Manager if provided
+  // Resolve Reporting Manager if provided (must belong to same company)
   let reportingManagerId = req.body.reportingManager || null;
   let reportingManagerName = req.body.reportingManagerName || '';
 
   if (reportingManagerId) {
-    const managerDoc = await User.findById(reportingManagerId);
+    const managerDoc = await User.findOne({
+      _id: reportingManagerId,
+      ...(companyId ? { companyId } : {}),
+    });
     if (managerDoc) {
       reportingManagerName = `${managerDoc.firstName} ${managerDoc.lastName}`.trim();
     } else {
@@ -404,12 +419,19 @@ export const createUser = asyncHandler(async (req, res, next) => {
     return next(new ApiError(409, `Employee ID "${employeeId}" is already assigned to ${existingEmp.firstName} ${existingEmp.lastName}`));
   }
 
-  // Resolve Department (handles ObjectId or Name)
+  // Resolve Department (handles ObjectId or Name, strictly scoped to companyId)
   let departmentId = undefined;
   if (req.body.department) {
     const deptVal = String(req.body.department).trim();
     if (mongoose.Types.ObjectId.isValid(deptVal)) {
-      departmentId = deptVal;
+      const deptDoc = await Department.findOne({
+        _id: deptVal,
+        ...(companyId ? { companyId } : {}),
+      });
+      if (!deptDoc) {
+        return next(new ApiError(400, 'Selected department does not belong to this organization'));
+      }
+      departmentId = deptDoc._id;
     } else if (deptVal) {
       const deptDoc = await Department.findOne({
         name: new RegExp(`^${deptVal}$`, 'i'),
@@ -542,11 +564,7 @@ export const updateUser = asyncHandler(async (req, res, next) => {
 
   // Tenant Isolation Check
   const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && targetUser.companyId && req.companyId) {
-    if (targetUser.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: User belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetUser.companyId, 'Access denied: User belongs to another organization');
 
   // HR cannot modify an Admin user or elevate roles
   const isHR = req.user.role === ROLES.HR;
@@ -563,6 +581,26 @@ export const updateUser = asyncHandler(async (req, res, next) => {
   const updates = { ...req.body };
   if (!isSuperAdmin) {
     delete updates.companyId;
+  }
+
+  const effectiveCompanyId = updates.companyId || targetUser.companyId;
+  if (updates.department && mongoose.Types.ObjectId.isValid(String(updates.department))) {
+    const validDept = await Department.findOne({
+      _id: updates.department,
+      ...(effectiveCompanyId ? { companyId: effectiveCompanyId } : {}),
+    });
+    if (!validDept) {
+      return next(new ApiError(400, 'Selected department does not belong to this organization'));
+    }
+  }
+  if (updates.reportingManager && mongoose.Types.ObjectId.isValid(String(updates.reportingManager))) {
+    const validMgr = await User.findOne({
+      _id: updates.reportingManager,
+      ...(effectiveCompanyId ? { companyId: effectiveCompanyId } : {}),
+    });
+    if (!validMgr) {
+      return next(new ApiError(400, 'Selected reporting manager does not belong to this organization'));
+    }
   }
 
   // Sync work location policy with workMode, homeLocation and hybridSchedule if updated
@@ -617,12 +655,7 @@ export const deleteUser = asyncHandler(async (req, res, next) => {
   if (!targetUser) return next(new ApiError(404, 'User not found'));
 
   // Tenant Isolation Check
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && targetUser.companyId && req.companyId) {
-    if (targetUser.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: User belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetUser.companyId, 'Access denied: User belongs to another organization');
 
   // HR cannot delete Admin accounts
   if (req.user.role === ROLES.HR && [ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(targetUser.role)) {

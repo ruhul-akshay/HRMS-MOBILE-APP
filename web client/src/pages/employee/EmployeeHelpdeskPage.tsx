@@ -12,7 +12,7 @@ import { useAuth } from '@/contexts/AuthContext';
 
 export const EmployeeHelpdeskPage: React.FC = () => {
   const { user } = useAuth();
-  const { success } = useToast();
+  const { success, error: toastError } = useToast();
   const [tickets, setTickets] = useState<HelpdeskTicket[]>([]);
   const [selectedTicket, setSelectedTicket] = useState<HelpdeskTicket | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -37,9 +37,14 @@ export const EmployeeHelpdeskPage: React.FC = () => {
   }, []);
 
   const handleCreateTicket = async (ticketData: Partial<HelpdeskTicket>) => {
+    const userCompanyId =
+      typeof (user as any)?.companyId === 'string'
+        ? (user as any).companyId
+        : (user as any)?.companyId?._id || '';
     try {
-      await employeeHelpdeskService.create(ticketData);
-      const newTkt: HelpdeskTicket = {
+      const res = await employeeHelpdeskService.create(ticketData);
+      const created = res?.data;
+      const newTkt: HelpdeskTicket = created || {
         _id: `tkt_${Date.now()}`,
         id: `tkt_${Date.now()}`,
         ticketNumber: `TKT-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -49,33 +54,16 @@ export const EmployeeHelpdeskPage: React.FC = () => {
         status: 'open',
         description: ticketData.description || '',
         employee: user,
-        companyId: 'comp_akshay_001',
+        companyId: userCompanyId,
         responses: [],
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
-      setTickets([newTkt, ...tickets]);
-      success('Support inquiry ticket submitted! HR SLA is 24 hours.');
-    } catch {
-      const newTkt: HelpdeskTicket = {
-        _id: `tkt_${Date.now()}`,
-        id: `tkt_${Date.now()}`,
-        ticketNumber: `TKT-${Math.floor(1000 + Math.random() * 9000)}`,
-        subject: ticketData.subject || '',
-        category: ticketData.category || 'general',
-        priority: ticketData.priority || 'medium',
-        status: 'open',
-        description: ticketData.description || '',
-        employee: user,
-        companyId: 'comp_akshay_001',
-        responses: [],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      setTickets([newTkt, ...tickets]);
-      success('Support inquiry ticket submitted!');
-    } finally {
+      setTickets((prev) => [newTkt, ...prev]);
       setIsCreateModalOpen(false);
+      success('Support inquiry ticket submitted! HR SLA is 24 hours.');
+    } catch (err: any) {
+      toastError(err?.response?.data?.message || 'Failed to submit support ticket.');
     }
   };
 

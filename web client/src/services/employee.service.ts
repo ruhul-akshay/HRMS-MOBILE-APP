@@ -42,7 +42,7 @@ export const employeeAttendanceService = {
     }
   },
 
-  getMyAttendance: async (params?: { month?: number; year?: number }) => {
+  getMyAttendance: async (params?: { month?: number; year?: number; startDate?: string; endDate?: string; limit?: number; page?: number }) => {
     try {
       const res = await api.get('/attendance/my-history', { params });
       return res.data;
@@ -311,14 +311,19 @@ export const employeeExpenseService = {
 export interface RegularizationRequest {
   _id: string;
   date: string;
+  originalStatus?: string;
+  originalCheckIn?: string;
+  originalCheckOut?: string;
   requestedCheckIn?: string;
   requestedCheckOut?: string;
   requestedStatus: string;
   reason: string;
   workType: string;
   status: 'pending' | 'pending_manager' | 'pending_hr' | 'approved' | 'rejected';
-  managerApproval?: { status: string; approvedByName?: string; remarks?: string };
-  hrApproval?: { status: string; approvedByName?: string; remarks?: string };
+  approvalStage?: string;
+  adminRemarks?: string;
+  managerApproval?: { status: string; approvedByName?: string; approvedAt?: string; remarks?: string };
+  hrApproval?: { status: string; approvedByName?: string; approvedAt?: string; remarks?: string };
   createdAt?: string;
 }
 

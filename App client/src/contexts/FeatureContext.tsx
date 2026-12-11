@@ -42,8 +42,21 @@ export const FeatureProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [rawFeatures, setRawFeatures] = useState<MobileFeature[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
 
+  const rawCompanyId = (user as any)?.companyId;
+  const currentCompanyId =
+    typeof rawCompanyId === 'string'
+      ? rawCompanyId
+      : rawCompanyId?._id
+      ? String(rawCompanyId._id)
+      : null;
+  const currentUserId = (user as any)?._id || (user as any)?.id || null;
+
   const fetchFeatures = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setFeatureMap(DEFAULT_FEATURES);
+      setRawFeatures([]);
+      return;
+    }
     try {
       setLoading(true);
       const res = await mobileFeatureService.getAll();
@@ -61,11 +74,18 @@ export const FeatureProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, currentUserId, currentCompanyId]);
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setFeatureMap(DEFAULT_FEATURES);
+      setRawFeatures([]);
+      return;
+    }
+    setFeatureMap(DEFAULT_FEATURES);
+    setRawFeatures([]);
     fetchFeatures();
-  }, [fetchFeatures]);
+  }, [isAuthenticated, fetchFeatures]);
 
   const isEnabled = useCallback(
     (key: string): boolean => {

@@ -17,6 +17,7 @@ import { useAuth } from '@/src/contexts/AuthContext';
 import { useFeatureContext } from '@/src/contexts/FeatureContext';
 import { userService } from '@/src/services/user.service';
 import { ClimberIllustration } from '@/src/components/dashboard/DashboardGraphics';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 
 const { width } = Dimensions.get('window');
 
@@ -209,13 +210,11 @@ export default function EmployeeHomeScreen() {
               style={styles.avatarWrapper}
             >
               <View style={styles.avatarBorder}>
-                <Image
-                  source={{
-                    uri:
-                      user?.avatar ||
-                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
-                  }}
-                  style={styles.avatarImage}
+                <UserAvatar
+                  uri={user?.avatar}
+                  size={55}
+                  backgroundColor="#EEF2FF"
+                  iconColor="#6366F1"
                 />
               </View>
               <View style={styles.onlineDot} />

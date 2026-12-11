@@ -9,7 +9,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { ATTENDANCE_STATUS, WORK_MODES, ROLES } from '../config/constants.js';
 import { getPaginationParams, formatDate } from '../utils/helpers.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant, extractCompanyId } from '../middleware/auth.js';
 
 /**
  * Calculates geodesic distance between two GPS coordinates in meters (Haversine formula)
@@ -69,9 +69,6 @@ export const getCompanyAttendanceConfig = async (companyId) => {
   if (companyId) {
     company = await Company.findById(companyId);
   }
-  if (!company) {
-    company = (await Company.findOne({ status: 'active' })) || (await Company.findOne({}));
-  }
   const effectiveCompanyId = company?._id || companyId;
   const rule = effectiveCompanyId ? await AttendanceRule.findOne({ companyId: effectiveCompanyId }) : null;
 
@@ -126,7 +123,7 @@ export const getCompanyAttendanceConfig = async (companyId) => {
  * Retrieves company's active attendance rules
  */
 export const getAttendanceConfig = asyncHandler(async (req, res, next) => {
-  const companyId = req.query.companyId || req.companyId || req.user?.companyId?._id || req.user?.companyId;
+  const companyId = resolveTenantId(req);
   const config = await getCompanyAttendanceConfig(companyId);
   res.status(200).json(ApiResponse.success(config, 'Attendance configuration retrieved successfully'));
 });
@@ -136,10 +133,7 @@ export const getAttendanceConfig = asyncHandler(async (req, res, next) => {
  * Allows Admin and HR to independently configure attendance rules and set office geofence
  */
 export const updateAttendanceConfig = asyncHandler(async (req, res, next) => {
-  const companyId = req.body.companyId || req.companyId || req.user?.companyId?._id || req.user?.companyId;
-  if (!companyId) {
-    return next(new ApiError(400, 'Company context required to update attendance configuration.'));
-  }
+  const companyId = resolveTenantId(req);
 
   const company = await Company.findById(companyId);
   if (!company) {
@@ -212,13 +206,15 @@ export const updateAttendanceConfig = asyncHandler(async (req, res, next) => {
  */
 export const checkIn = asyncHandler(async (req, res, next) => {
   const todayDate = formatDate(new Date());
-  let attendance = await Attendance.findOne({ user: req.user.id, date: todayDate });
-  if (attendance) return next(new ApiError(400, 'Already checked in for today'));
-
   const user = await User.findById(req.user.id);
   if (!user) return next(new ApiError(404, 'Employee record not found'));
 
-  const companyId = req.companyId || req.user.companyId?._id || req.user.companyId || user.companyId;
+  const companyId = extractCompanyId(req.companyId || req.user.companyId || user.companyId);
+  if (!companyId) return next(new ApiError(403, 'Organization context required for check-in'));
+
+  let attendance = await Attendance.findOne({ user: req.user.id, companyId, date: todayDate });
+  if (attendance) return next(new ApiError(400, 'Already checked in for today'));
+
   const config = await getCompanyAttendanceConfig(companyId);
 
   // 1. Determine Assigned & Effective Work Mode based on Schedule
@@ -398,12 +394,16 @@ export const checkIn = asyncHandler(async (req, res, next) => {
 
 export const checkOut = asyncHandler(async (req, res, next) => {
   const todayDate = formatDate(new Date());
-  const attendance = await Attendance.findOne({ user: req.user.id, date: todayDate });
+  const companyId = extractCompanyId(req.companyId || req.user.companyId);
+  const attendance = await Attendance.findOne({
+    user: req.user.id,
+    ...(companyId ? { companyId } : {}),
+    date: todayDate,
+  });
   if (!attendance) return next(new ApiError(404, 'No check-in found for today'));
   if (attendance.checkOut) return next(new ApiError(400, 'Already checked out'));
 
-  const companyId = req.companyId || req.user.companyId?._id || req.user.companyId;
-  const config = await getCompanyAttendanceConfig(companyId);
+  const config = await getCompanyAttendanceConfig(companyId || attendance.companyId);
 
   // If live image is enabled and provided on checkout
   if (config.liveImage && req.body.selfieImage) {
@@ -568,6 +568,7 @@ export const approveHomeLocation = asyncHandler(async (req, res, next) => {
   const { isApproved = true, radiusMeters, adminNotes } = req.body;
   const targetUser = await User.findById(req.params.userId);
   if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId, 'Access denied: Employee belongs to another organization');
 
   if (!targetUser.homeLocation) {
     targetUser.homeLocation = {};
@@ -611,6 +612,7 @@ export const updateEmployeeSchedule = asyncHandler(async (req, res, next) => {
   const { workMode, officeDays, minOfficeDaysPerWeek, homeLocation, shiftTiming } = req.body;
   const targetUser = await User.findById(req.params.userId);
   if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId, 'Access denied: Employee belongs to another organization');
 
   if (workMode) {
     targetUser.workMode = normalizeWorkMode(workMode);
@@ -737,7 +739,12 @@ export const getMyAttendance = asyncHandler(async (req, res) => {
   const query = { user: req.user.id };
   if (req.companyId) query.companyId = req.companyId;
   if (req.query.startDate && req.query.endDate) {
-    query.date = { $gte: new Date(req.query.startDate), $lte: new Date(req.query.endDate) };
+    const start = new Date(req.query.startDate);
+    const endRaw = String(req.query.endDate);
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(endRaw)
+      ? new Date(`${endRaw}T23:59:59.999Z`)
+      : new Date(endRaw);
+    query.date = { $gte: start, $lte: end };
   }
   if (req.query.status) query.status = req.query.status;
   if (req.query.workMode) query.workMode = req.query.workMode;
@@ -756,7 +763,12 @@ export const getAllAttendance = asyncHandler(async (req, res) => {
   if (req.query.status) query.status = req.query.status;
   if (req.query.workMode) query.workMode = req.query.workMode;
   if (req.query.startDate && req.query.endDate) {
-    query.date = { $gte: new Date(req.query.startDate), $lte: new Date(req.query.endDate) };
+    const start = new Date(req.query.startDate);
+    const endRaw = String(req.query.endDate);
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(endRaw)
+      ? new Date(`${endRaw}T23:59:59.999Z`)
+      : new Date(endRaw);
+    query.date = { $gte: start, $lte: end };
   }
   const attendance = await Attendance.find(query)
     .populate('user', 'firstName lastName employeeId designation avatar department')
@@ -769,10 +781,11 @@ export const getAllAttendance = asyncHandler(async (req, res) => {
 
 export const getAttendanceReport = asyncHandler(async (req, res) => {
   const { startDate, endDate, userId } = req.query;
+  const tenantFilter = getTenantFilter(req);
   const matchStage = {};
 
-  if (req.companyId && req.user.role !== 'super_admin') {
-    matchStage.companyId = new mongoose.Types.ObjectId(req.companyId);
+  if (tenantFilter.companyId) {
+    matchStage.companyId = new mongoose.Types.ObjectId(tenantFilter.companyId.toString());
   }
 
   if (startDate && endDate) matchStage.date = { $gte: new Date(startDate), $lte: new Date(endDate) };

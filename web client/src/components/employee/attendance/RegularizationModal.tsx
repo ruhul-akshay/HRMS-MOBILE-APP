@@ -1,15 +1,25 @@
-import React, { useState } from 'react';
-import { X, Clock, Calendar, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Clock, Calendar, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { employeeRegularizationService } from '@/services/employee.service';
 import { useToast } from '@/contexts/ToastContext';
+
+export interface RegularizationInitialData {
+  date?: string;
+  checkIn?: string;
+  checkOut?: string;
+  status?: string;
+  workType?: string;
+  currentSummary?: string;
+}
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  initialData?: RegularizationInitialData | null;
 }
 
-export const RegularizationModal: React.FC<Props> = ({ isOpen, onClose, onSuccess }) => {
+export const RegularizationModal: React.FC<Props> = ({ isOpen, onClose, onSuccess, initialData }) => {
   const { success, error: toastError } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
@@ -18,6 +28,26 @@ export const RegularizationModal: React.FC<Props> = ({ isOpen, onClose, onSucces
   const [requestedStatus, setRequestedStatus] = useState<'present' | 'half_day' | 'wfh' | 'late'>('present');
   const [workType, setWorkType] = useState<'office' | 'wfh' | 'remote' | 'client_visit' | 'on_duty'>('office');
   const [reason, setReason] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setDate(initialData?.date || new Date().toISOString().split('T')[0]);
+    setRequestedCheckIn(initialData?.checkIn || '09:30');
+    setRequestedCheckOut(initialData?.checkOut || '18:30');
+    const validStatuses = ['present', 'half_day', 'wfh', 'late'];
+    setRequestedStatus(
+      (initialData?.status && validStatuses.includes(initialData.status)
+        ? initialData.status
+        : 'present') as any
+    );
+    const validWorkTypes = ['office', 'wfh', 'remote', 'client_visit', 'on_duty'];
+    setWorkType(
+      (initialData?.workType && validWorkTypes.includes(initialData.workType)
+        ? initialData.workType
+        : 'office') as any
+    );
+    setReason('');
+  }, [isOpen, initialData]);
 
   if (!isOpen) return null;
 
@@ -40,15 +70,17 @@ export const RegularizationModal: React.FC<Props> = ({ isOpen, onClose, onSucces
       });
 
       if (res?.success) {
-        success('Attendance regularization submitted to your reporting manager!');
+        success('Attendance update sent to Reporting Manager (Step 1) and then HR (Step 2)!');
         setReason('');
         onSuccess();
         onClose();
       } else {
         toastError(res?.message || 'Failed to submit regularization request');
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error submitting regularization';
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.message ||
+        (err instanceof Error ? err.message : 'Error submitting regularization');
       toastError(msg);
     } finally {
       setIsSubmitting(false);
@@ -66,9 +98,9 @@ export const RegularizationModal: React.FC<Props> = ({ isOpen, onClose, onSucces
             </div>
             <div>
               <h2 className="font-semibold text-slate-900 dark:text-slate-100">
-                Attendance Regularization
+                Update / Regularize Attendance
               </h2>
-              <p className="text-xs text-slate-500">Correct missing punch or irregular timings</p>
+              <p className="text-xs text-slate-500">Correct missing punch or wrong timings</p>
             </div>
           </div>
           <button
@@ -81,6 +113,17 @@ export const RegularizationModal: React.FC<Props> = ({ isOpen, onClose, onSucces
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {initialData?.currentSummary && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+              <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                Current Recorded Attendance
+              </span>
+              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                {initialData.currentSummary}
+              </span>
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Date to Regularize <span className="text-red-500">*</span>

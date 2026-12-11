@@ -252,7 +252,15 @@ function AdminLeavesContent() {
 
     try {
       await leaveService.updateLeaveType(id, { isActive: newStatus });
-    } catch (_) {}
+    } catch (err: any) {
+      setLeaveTypes((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, isActive: target.isActive } : t))
+      );
+      Alert.alert(
+        'Update Failed',
+        err?.response?.data?.message || 'Unable to update leave category status.'
+      );
+    }
   };
 
   const handleSaveLeaveType = async () => {
@@ -278,35 +286,35 @@ function AdminLeavesContent() {
       color: typeForm.color,
     };
 
-    if (editingType) {
-      // Update
-      try {
+    try {
+      if (editingType) {
         await leaveService.updateLeaveType(editingType.id, payload);
-      } catch (_) {}
 
-      setLeaveTypes((prev) =>
-        prev.map((t) =>
-          t.id === editingType.id
-            ? { ...t, ...payload, id: editingType.id }
-            : t
-        )
-      );
-      Alert.alert('Category Updated', `Successfully updated "${payload.name}".`);
-    } else {
-      // Create
-      try {
+        setLeaveTypes((prev) =>
+          prev.map((t) =>
+            t.id === editingType.id
+              ? { ...t, ...payload, id: editingType.id }
+              : t
+          )
+        );
+        Alert.alert('Category Updated', `Successfully updated "${payload.name}".`);
+      } else {
         const res = await leaveService.createLeaveType(payload);
         if (res?.data?._id) {
-          // Sync server id
           payload.id = res.data._id;
         }
-      } catch (_) {}
 
-      setLeaveTypes((prev) => [...prev, payload]);
-      Alert.alert('Category Created', `New leave category "${payload.name}" is now active.`);
+        setLeaveTypes((prev) => [...prev, payload]);
+        Alert.alert('Category Created', `New leave category "${payload.name}" is now active.`);
+      }
+
+      setTypeModalOpen(false);
+    } catch (err: any) {
+      Alert.alert(
+        'Save Failed',
+        err?.response?.data?.message || 'Unable to save leave category.'
+      );
     }
-
-    setTypeModalOpen(false);
   };
 
   const handleDeleteLeaveType = (typeItem: LeaveTypeItem) => {
@@ -321,9 +329,14 @@ function AdminLeavesContent() {
           onPress: async () => {
             try {
               await leaveService.deleteLeaveType(typeItem.id);
-            } catch (_) {}
-            setLeaveTypes((prev) => prev.filter((t) => t.id !== typeItem.id));
-            Alert.alert('Deleted', `Category "${typeItem.name}" has been removed.`);
+              setLeaveTypes((prev) => prev.filter((t) => t.id !== typeItem.id));
+              Alert.alert('Deleted', `Category "${typeItem.name}" has been removed.`);
+            } catch (err: any) {
+              Alert.alert(
+                'Delete Failed',
+                err?.response?.data?.message || 'Unable to delete leave category.'
+              );
+            }
           },
         },
       ]

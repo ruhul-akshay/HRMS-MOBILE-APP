@@ -5,10 +5,13 @@ import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import jwt from 'jsonwebtoken';
 
+import { resolveTenantId } from '../middleware/auth.js';
+
 export const register = asyncHandler(async (req, res) => {
-  const count = await User.countDocuments();
+  const companyId = resolveTenantId(req);
+  const count = await User.countDocuments({ companyId });
   const employeeId = `EMP-${(count + 1).toString().padStart(4, '0')}`;
-  const user = await User.create({ ...req.body, employeeId });
+  const user = await User.create({ ...req.body, companyId, employeeId });
   const userData = user.toObject();
   delete userData.password;
   res.status(201).json(ApiResponse.success(userData, 'User registered successfully', 201));
@@ -29,6 +32,7 @@ export const login = asyncHandler(async (req, res, next) => {
   }).select('+password +refreshToken');
 
   if (!user) return next(new ApiError(401, 'Invalid credentials'));
+  if (user.isActive === false) return next(new ApiError(403, 'Your account is inactive. Please contact your administrator.'));
   
   const isMatch = await user.matchPassword(password);
   if (!isMatch) return next(new ApiError(401, 'Invalid credentials'));

@@ -5,6 +5,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { invalidateFeatureCache } from '../middleware/featureToggle.js';
+import { resolveTenantId } from '../middleware/auth.js';
 
 const DEFAULT_FEATURES = [
   // Employee & Documents
@@ -45,7 +46,8 @@ const DEFAULT_FEATURES = [
 
 // GET /api/v1/features
 export const getFeatures = asyncHandler(async (req, res) => {
-  const companyId = req.query.companyId || req.companyId || req.user?.companyId;
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
   // Ensure all default features exist and can be disabled by HR/Admin
   for (const feat of DEFAULT_FEATURES) {
@@ -86,7 +88,8 @@ export const getFeatures = asyncHandler(async (req, res) => {
 // GET /api/v1/features/:featureKey
 export const getFeatureState = asyncHandler(async (req, res, next) => {
   const { featureKey } = req.params;
-  const companyId = req.query.companyId || req.companyId || req.user?.companyId;
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
   const feature = await Feature.findOne({ key: featureKey }).lean();
   if (!feature) return next(new ApiError(404, `Feature "${featureKey}" not found`));
   const override = companyId ? await CompanyFeature.findOne({ companyId, featureKey }).lean() : null;
@@ -101,7 +104,8 @@ export const getFeatureState = asyncHandler(async (req, res, next) => {
 export const toggleFeature = asyncHandler(async (req, res, next) => {
   const { featureKey } = req.params;
   const { isEnabled, reason } = req.body;
-  const companyId = req.body?.companyId || req.query?.companyId || req.companyId || req.user?.companyId;
+  const isSuperAdmin = req.user?.role === 'super_admin';
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
   const feature = await Feature.findOne({ key: featureKey });
   if (!feature) return next(new ApiError(404, `Feature "${featureKey}" not found`));

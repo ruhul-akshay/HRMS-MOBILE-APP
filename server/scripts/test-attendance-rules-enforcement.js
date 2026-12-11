@@ -63,6 +63,7 @@ async function runTests() {
       // 2. HR Updates Attendance Config
       console.log('  ⏳ Test 1: HR updates Attendance Rules & verifies bidirectional sync with AttendanceRule...');
       const reqMock = {
+        companyId,
         body: {
           companyId: companyId.toString(),
           liveImage: true,
@@ -77,7 +78,7 @@ async function runTests() {
           workStartTime: '10:00',
           lateGracePeriodMinutes: 20,
         },
-        user: { id: hrUserId },
+        user: { id: hrUserId, role: 'hr', companyId },
       };
 
       let sentStatus = null;

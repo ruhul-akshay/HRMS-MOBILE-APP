@@ -62,6 +62,7 @@ const leaveTypeSchema = new mongoose.Schema(
 leaveTypeSchema.index({ companyId: 1, code: 1 }, { unique: true });
 
 leaveTypeSchema.statics.seedDefaults = async function (companyId, userId) {
+  if (!companyId) return;
   const existingCount = await this.countDocuments({ companyId });
   if (existingCount > 0) return;
 
@@ -145,13 +146,18 @@ leaveTypeSchema.statics.seedDefaults = async function (companyId, userId) {
     },
   ];
 
-  await this.insertMany(
-    defaults.map((d) => ({
-      ...d,
-      companyId,
-      createdBy: userId,
-    }))
-  );
+  try {
+    await this.insertMany(
+      defaults.map((d) => ({
+        ...d,
+        companyId,
+        createdBy: userId,
+      })),
+      { ordered: false }
+    );
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+  }
 };
 
 export default mongoose.model('LeaveType', leaveTypeSchema);

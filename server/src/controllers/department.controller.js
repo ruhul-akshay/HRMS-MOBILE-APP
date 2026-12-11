@@ -3,7 +3,7 @@ import User from '../models/User.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
 
 const DEFAULT_DEPARTMENTS = [
@@ -44,7 +44,11 @@ export const getAllDepartments = asyncHandler(async (req, res) => {
 
   const result = [];
   for (const dept of departments) {
-    const employeeCount = await User.countDocuments({ department: dept._id, isActive: true });
+    const employeeCount = await User.countDocuments({
+      department: dept._id,
+      companyId: dept.companyId,
+      isActive: true,
+    });
     result.push({ ...dept.toObject(), employeeCount });
   }
   res.status(200).json(ApiResponse.success(result));
@@ -54,27 +58,18 @@ export const getDepartmentById = asyncHandler(async (req, res, next) => {
   const department = await Department.findById(req.params.id).populate('head', 'firstName lastName email');
   if (!department) return next(new ApiError(404, 'Department not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && department.companyId && req.companyId) {
-    if (department.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Department belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, department.companyId, 'Access denied: Department belongs to another organization');
 
-  const employeeCount = await User.countDocuments({ department: department._id, isActive: true });
+  const employeeCount = await User.countDocuments({
+    department: department._id,
+    companyId: department.companyId,
+    isActive: true,
+  });
   res.status(200).json(ApiResponse.success({ ...department.toObject(), employeeCount }));
 });
 
 export const createDepartment = asyncHandler(async (req, res, next) => {
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  let companyId = isSuperAdmin ? (req.body.companyId || req.companyId) : req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
-
-  if (!companyId) {
-    return next(new ApiError(400, 'Organization ID is required to create a department'));
-  }
+  const companyId = resolveTenantId(req);
 
   const department = await Department.create({
     ...req.body,
@@ -88,11 +83,7 @@ export const updateDepartment = asyncHandler(async (req, res, next) => {
   if (!targetDept) return next(new ApiError(404, 'Department not found'));
 
   const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && targetDept.companyId && req.companyId) {
-    if (targetDept.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Department belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetDept.companyId, 'Access denied: Department belongs to another organization');
 
   const updates = { ...req.body };
   if (!isSuperAdmin) delete updates.companyId;
@@ -105,12 +96,7 @@ export const deleteDepartment = asyncHandler(async (req, res, next) => {
   const targetDept = await Department.findById(req.params.id);
   if (!targetDept) return next(new ApiError(404, 'Department not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && targetDept.companyId && req.companyId) {
-    if (targetDept.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: Department belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetDept.companyId, 'Access denied: Department belongs to another organization');
 
   await Department.findByIdAndDelete(req.params.id);
   res.status(200).json(ApiResponse.success(null, 'Department deleted'));

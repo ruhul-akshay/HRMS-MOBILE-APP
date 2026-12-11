@@ -92,6 +92,10 @@ export const AdminHelpdeskPage: React.FC = () => {
   };
 
   const handleCreateTicket = (newTkt: Partial<HelpdeskTicket>) => {
+    const userCompanyId =
+      typeof (user as any)?.companyId === 'string'
+        ? (user as any).companyId
+        : (user as any)?.companyId?._id || '';
     const added: HelpdeskTicket = {
       _id: `tkt_${Date.now()}`,
       id: `tkt_${Date.now()}`,
@@ -102,7 +106,7 @@ export const AdminHelpdeskPage: React.FC = () => {
       status: 'open',
       description: newTkt.description || '',
       employee: user,
-      companyId: 'comp_astpl_001',
+      companyId: userCompanyId,
       responses: [],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),

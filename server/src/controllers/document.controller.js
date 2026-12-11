@@ -5,6 +5,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import realtimeHub from '../services/realtime.service.js';
 import { ROLES } from '../config/constants.js';
+import { getTenantFilter, resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 
 // Standard Mandatory & Recommended Compliance Documents
 export const COMPLIANCE_REQUIREMENTS = [
@@ -80,9 +81,16 @@ export const uploadDocument = asyncHandler(async (req, res, next) => {
   }
 
   const isHRorAdmin = [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR].includes(req.user.role);
-  // Target user: HR can specify a target user; employees can only upload for themselves
+  // Target user: HR can specify a target user within their company; employees can only upload for themselves
   const targetUserId = (isHRorAdmin && userId) ? userId : req.user.id;
-  const companyId = req.companyId || req.user.companyId;
+  let companyId = resolveTenantId(req);
+
+  if (isHRorAdmin && userId) {
+    const targetUser = await User.findById(targetUserId).select('_id companyId');
+    if (!targetUser) return next(new ApiError(404, 'Target employee not found'));
+    assertSameTenant(req, targetUser.companyId, 'Access denied: Employee belongs to another organization');
+    companyId = targetUser.companyId || companyId;
+  }
 
   const docType = documentType || 'other';
 
@@ -166,6 +174,7 @@ export const uploadDocument = asyncHandler(async (req, res, next) => {
 // @access  Authenticated Employee
 export const getMyDocuments = asyncHandler(async (req, res) => {
   const query = { user: req.user.id };
+  if (req.companyId) query.companyId = req.companyId;
   if (req.query.category && req.query.category !== 'all') {
     query.category = req.query.category;
   }
@@ -178,9 +187,7 @@ export const getMyDocuments = asyncHandler(async (req, res) => {
 // @route   GET /api/v1/documents
 // @access  Admin, HR
 export const getAllDocuments = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
-  const query = {};
-  if (companyId) query.companyId = companyId;
+  const query = { ...getTenantFilter(req) };
   if (req.query.category && req.query.category !== 'all') query.category = req.query.category;
   if (req.query.status && req.query.status !== 'all') query.status = req.query.status;
   if (req.query.userId) query.user = req.query.userId;
@@ -198,18 +205,22 @@ export const getAllDocuments = asyncHandler(async (req, res) => {
 // @access  Authenticated
 export const getUserDocuments = asyncHandler(async (req, res, next) => {
   const { userId } = req.params;
+  const targetUser = await User.findById(userId).select('_id companyId reportingManager');
+  if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId, 'Access denied: Employee belongs to another organization');
+
   const isSelf = req.user.id === userId || req.user._id?.toString() === userId;
   const isHRorAdmin = [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR].includes(req.user.role);
 
   if (!isSelf && !isHRorAdmin) {
     // Check if reporting manager
-    const targetUser = await User.findById(userId);
-    if (!targetUser || targetUser.reportingManager?.toString() !== req.user.id) {
+    if (targetUser.reportingManager?.toString() !== req.user.id) {
       return next(new ApiError(403, 'Access denied: You are not authorized to view these employee documents'));
     }
   }
 
-  const documents = await Document.find({ user: userId })
+  const tenantFilter = getTenantFilter(req);
+  const documents = await Document.find({ user: userId, ...tenantFilter })
     .populate('verifiedBy', 'firstName lastName employeeId')
     .sort({ createdAt: -1 });
 
@@ -219,9 +230,21 @@ export const getUserDocuments = asyncHandler(async (req, res, next) => {
 // @desc    Get compliance document requirements with verification/lock status
 // @route   GET /api/v1/documents/requirements/:userId?
 // @access  Authenticated
-export const getDocumentRequirements = asyncHandler(async (req, res) => {
+export const getDocumentRequirements = asyncHandler(async (req, res, next) => {
   const targetUserId = req.params.userId || req.user.id;
-  const userDocuments = await Document.find({ user: targetUserId });
+  const isSelf = req.user.id === targetUserId || req.user._id?.toString() === targetUserId;
+  const isHRorAdmin = [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR].includes(req.user.role);
+
+  const targetUser = await User.findById(targetUserId).select('_id companyId reportingManager');
+  if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId, 'Access denied: Employee belongs to another organization');
+
+  if (!isSelf && !isHRorAdmin && targetUser.reportingManager?.toString() !== req.user.id) {
+    return next(new ApiError(403, 'Access denied: You are not authorized to view these compliance requirements'));
+  }
+
+  const tenantFilter = getTenantFilter(req);
+  const userDocuments = await Document.find({ user: targetUserId, ...tenantFilter });
 
   const checklist = COMPLIANCE_REQUIREMENTS.map((reqItem) => {
     const existingDoc = userDocuments.find(
@@ -252,6 +275,7 @@ export const verifyDocument = asyncHandler(async (req, res, next) => {
   const { status, notes, rejectionReason } = req.body;
   const doc = await Document.findById(req.params.id).populate('user', 'firstName lastName email companyId');
   if (!doc) return next(new ApiError(404, 'Document not found'));
+  assertSameTenant(req, doc.companyId || doc.user?.companyId, 'Access denied: Document belongs to another organization');
 
   const newStatus = status || 'verified';
   doc.status = newStatus;
@@ -287,6 +311,7 @@ export const verifyDocument = asyncHandler(async (req, res, next) => {
 export const deleteDocument = asyncHandler(async (req, res, next) => {
   const doc = await Document.findById(req.params.id);
   if (!doc) return next(new ApiError(404, 'Document not found'));
+  assertSameTenant(req, doc.companyId, 'Access denied: Document belongs to another organization');
 
   const isHRorAdmin = [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.HR].includes(req.user.role);
   const isOwner = doc.user.toString() === req.user.id;

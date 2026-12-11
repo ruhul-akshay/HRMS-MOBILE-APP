@@ -3,7 +3,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { ROLES, DEFAULT_ROLE_PERMISSIONS } from '../config/constants.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, assertSameTenant } from '../middleware/auth.js';
 
 /**
  * GET /api/v1/roles-permissions/matrix
@@ -95,11 +95,7 @@ export const updateUserPermissions = asyncHandler(async (req, res, next) => {
   const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
 
   // Tenant Isolation Check
-  if (!isSuperAdmin && targetUser.companyId && req.companyId) {
-    if (targetUser.companyId.toString() !== req.companyId.toString()) {
-      return next(new ApiError(403, 'Access denied: User belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetUser.companyId, 'Access denied: User belongs to another organization');
 
   // Non-Super Admin cannot modify permissions of a Super Admin or change another Admin
   if (!isSuperAdmin && targetUser.role === ROLES.SUPER_ADMIN) {

@@ -10,7 +10,7 @@ import {
   getHelpdeskStats,
   getHRAgents,
 } from '../controllers/helpdesk.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import {
   createTicketSchema,
@@ -22,7 +22,7 @@ import {
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 // Employee self-service endpoints
 router.post('/tickets', validate(createTicketSchema), createTicket);

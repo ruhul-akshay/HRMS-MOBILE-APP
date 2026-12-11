@@ -5,24 +5,25 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { ApiError } from '../utils/ApiError.js';
 import { getPaginationParams } from '../utils/helpers.js';
+import { resolveTenantId } from '../middleware/auth.js';
 
 // GET /api/v1/approvals/workflows
 export const getWorkflows = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const workflows = await ApprovalWorkflow.find({ companyId }).sort({ requestType: 1 });
   res.json(ApiResponse.success(workflows));
 });
 
 // GET /api/v1/approvals/workflows/:requestType
 export const getWorkflowByType = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const workflow = await ApprovalWorkflow.getEffectiveWorkflow(companyId, req.params.requestType);
   res.json(ApiResponse.success(workflow));
 });
 
 // POST /api/v1/approvals/workflows
 export const upsertWorkflow = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const { requestType, name, description, stages, criteria, isActive } = req.body;
 
   if (!requestType || !name || !Array.isArray(stages) || stages.length === 0) {
@@ -49,7 +50,7 @@ export const upsertWorkflow = asyncHandler(async (req, res, next) => {
 
 // GET /api/v1/approvals/queue
 export const getApprovalQueue = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const { page, limit } = getPaginationParams(req.query);
   const status = req.query.status || 'pending';
 

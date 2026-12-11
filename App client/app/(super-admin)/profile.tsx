@@ -292,6 +292,26 @@ export default function SuperAdminProfileScreen() {
         colors={[PURPLE_DARK, PURPLE, '#9333EA']}
         style={[styles.header, { paddingTop: Math.max(insets.top + 12, 24) }]}
       >
+        <View style={styles.headerTopNav}>
+          <Pressable
+            style={({ pressed }) => [styles.headerBackBtn, pressed && { opacity: 0.7 }]}
+            onPress={() => (router.canGoBack() ? router.back() : router.navigate('/(super-admin)' as any))}
+            hitSlop={10}
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
+          </Pressable>
+          <Text style={styles.headerNavTitle}>My Profile</Text>
+          <Pressable
+            style={({ pressed }) => [styles.headerBackBtn, pressed && { opacity: 0.7 }]}
+            onPress={handleLogout}
+            hitSlop={10}
+            accessibilityLabel="Log Out"
+          >
+            <Ionicons name="log-out-outline" size={20} color="#FFFFFF" />
+          </Pressable>
+        </View>
+
         <Pressable onPress={handleAvatarOptions} style={styles.avatarOuter} disabled={savingAvatar}>
           <View style={styles.avatarWrap}>
             {user?.avatar && !avatarFailed ? (
@@ -391,6 +411,14 @@ export default function SuperAdminProfileScreen() {
             </View>
           ))}
         </View>
+
+        <Pressable
+          style={({ pressed }) => [styles.logoutButton, pressed && { opacity: 0.85 }]}
+          onPress={handleLogout}
+        >
+          <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+          <Text style={styles.logoutButtonText}>Log Out</Text>
+        </Pressable>
 
         <Text style={[styles.versionText, { color: colors.textTertiary }]}>
           HRMS v1.0.0 · Super Admin Portal · Multi-Tenant Architecture
@@ -583,6 +611,22 @@ export default function SuperAdminProfileScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   header: { alignItems: 'center', paddingHorizontal: 20, paddingBottom: 22 },
+  headerTopNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    width: '100%',
+    marginBottom: 10,
+  },
+  headerBackBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerNavTitle: { fontSize: 16, fontWeight: '700', color: '#FFFFFF' },
   avatarOuter: { position: 'relative', marginBottom: 12 },
   avatarWrap: {
     width: 86,
@@ -654,7 +698,20 @@ const styles = StyleSheet.create({
   menuLabel: { fontSize: 14, fontWeight: '600' },
   menuSub: { fontSize: 12, marginTop: 1 },
   divider: { height: 1, marginHorizontal: 16 },
-  versionText: { fontSize: 11, textAlign: 'center', marginTop: 8 },
+  versionText: { fontSize: 11, textAlign: 'center', marginTop: 12 },
+  logoutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 14,
+    paddingVertical: 14,
+    marginBottom: 6,
+  },
+  logoutButtonText: { fontSize: 15, fontWeight: '700', color: '#DC2626' },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.55)',

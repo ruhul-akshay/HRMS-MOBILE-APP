@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/src/contexts/AuthContext';
+import UserAvatar from '@/src/components/ui/UserAvatar';
 
 export default function SettingsScreen() {
   const { user, logout, updateUser } = useAuth();
@@ -174,13 +175,11 @@ export default function SettingsScreen() {
 
             {/* Avatar with Camera Icon */}
             <View style={styles.profileAvatarBox}>
-              <Image
-                source={{
-                  uri:
-                    user?.avatar ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=400&auto=format&fit=crop&q=80',
-                }}
-                style={styles.profileAvatar}
+              <UserAvatar
+                uri={user?.avatar}
+                size={64}
+                backgroundColor="#EEF2FF"
+                iconColor="#6366F1"
               />
               <View style={styles.cameraIconBadge}>
                 <Ionicons name="camera" size={12} color="#4F46E5" />

@@ -5,12 +5,16 @@ import User from '../models/User.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
+import { resolveTenantId, assertSameTenant } from '../middleware/auth.js';
 
 /**
  * 100% Dynamic Quota Calculation Engine
  * Synchronizes with active LeaveTypes in DB and live Leave records
  */
 export const computeDynamicEmployeeBalances = async (userId, companyId, year = new Date().getFullYear()) => {
+  if (!companyId) {
+    throw new ApiError(403, 'Organization context required to compute leave balances');
+  }
   // 1. Auto-seed default categories if company has no leave types yet
   try {
     await LeaveType.seedDefaults(companyId, userId);
@@ -28,6 +32,7 @@ export const computeDynamicEmployeeBalances = async (userId, companyId, year = n
 
   const leavesInYear = await Leave.find({
     user: userId,
+    companyId,
     startDate: { $gte: startOfYear, $lte: endOfYear },
     status: { $in: ['approved', 'pending', 'pending_manager', 'pending_hr'] },
   });
@@ -163,7 +168,7 @@ export const computeDynamicEmployeeBalances = async (userId, companyId, year = n
 
 // GET /api/v1/leave-balances/my
 export const getMyLeaveBalance = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const year = parseInt(req.query.year, 10) || new Date().getFullYear();
   const dynamicData = await computeDynamicEmployeeBalances(req.user.id, companyId, year);
   res.json(ApiResponse.success(dynamicData));
@@ -171,7 +176,11 @@ export const getMyLeaveBalance = asyncHandler(async (req, res) => {
 
 // GET /api/v1/leave-balances/:userId (admin/HR)
 export const getUserLeaveBalance = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const targetUser = await User.findById(req.params.userId).select('_id companyId');
+  if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId);
+
+  const companyId = targetUser.companyId || resolveTenantId(req);
   const year = parseInt(req.query.year, 10) || new Date().getFullYear();
   const dynamicData = await computeDynamicEmployeeBalances(req.params.userId, companyId, year);
   res.json(ApiResponse.success(dynamicData));
@@ -179,7 +188,7 @@ export const getUserLeaveBalance = asyncHandler(async (req, res, next) => {
 
 // GET /api/v1/leave-balances (admin/HR) — all employees for a year
 export const getAllLeaveBalances = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const year = parseInt(req.query.year, 10) || new Date().getFullYear();
   const { department, search } = req.query;
 
@@ -227,7 +236,11 @@ export const getAllLeaveBalances = asyncHandler(async (req, res) => {
 
 // PUT /api/v1/leave-balances/:userId (admin/HR — edit entire quotas & carry forward for an employee)
 export const updateUserLeaveBalance = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const targetUser = await User.findById(req.params.userId).select('_id companyId');
+  if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId);
+
+  const companyId = targetUser.companyId || resolveTenantId(req);
   const year = parseInt(req.body.year || req.query.year, 10) || new Date().getFullYear();
   const { balances, carryForward, notes, reason } = req.body;
 
@@ -280,7 +293,11 @@ export const adjustLeaveBalance = asyncHandler(async (req, res, next) => {
     return next(new ApiError(400, 'leaveType and adjustment are required'));
   }
 
-  const companyId = req.companyId || req.user.companyId;
+  const targetUser = await User.findById(req.params.userId).select('_id companyId');
+  if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId);
+
+  const companyId = targetUser.companyId || resolveTenantId(req);
   const year = parseInt(req.body.year, 10) || new Date().getFullYear();
   const balance = await LeaveBalance.getOrCreate(req.params.userId, companyId, year);
 
@@ -323,7 +340,7 @@ export const adjustLeaveBalance = asyncHandler(async (req, res, next) => {
 
 // POST /api/v1/leave-balances/bulk-adjust (admin/HR — bulk allocate / add / deduct / reset)
 export const bulkAdjustLeaveBalances = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const { userIds, all, departmentId, designation, role, action, leaveType, value, year: reqYear, reason } = req.body;
   const year = parseInt(reqYear, 10) || new Date().getFullYear();
 
@@ -411,7 +428,7 @@ export const bulkAdjustLeaveBalances = asyncHandler(async (req, res, next) => {
 
 // GET /api/v1/leave-balances/policy (admin/HR)
 export const getLeavePolicy = asyncHandler(async (req, res) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const LeavePolicy = (await import('../models/LeavePolicy.js')).default;
   const policy = await LeavePolicy.getOrCreate(companyId, req.user.id);
   res.json(ApiResponse.success(policy));
@@ -419,7 +436,7 @@ export const getLeavePolicy = asyncHandler(async (req, res) => {
 
 // PUT /api/v1/leave-balances/policy (admin/HR — customize carry forward & default allocations)
 export const updateLeavePolicy = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const LeavePolicy = (await import('../models/LeavePolicy.js')).default;
   const policy = await LeavePolicy.getOrCreate(companyId, req.user.id);
 
@@ -461,7 +478,7 @@ export const updateLeavePolicy = asyncHandler(async (req, res, next) => {
 
 // POST /api/v1/leave-balances/carry-forward/preview
 export const previewCarryForward = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const fromYear = parseInt(req.body.fromYear, 10) || new Date().getFullYear() - 1;
   const toYear = parseInt(req.body.toYear, 10) || new Date().getFullYear();
   const { userIds } = req.body;
@@ -539,7 +556,7 @@ export const previewCarryForward = asyncHandler(async (req, res, next) => {
 
 // POST /api/v1/leave-balances/carry-forward/execute
 export const executeCarryForward = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = resolveTenantId(req);
   const fromYear = parseInt(req.body.fromYear, 10) || new Date().getFullYear() - 1;
   const toYear = parseInt(req.body.toYear, 10) || new Date().getFullYear();
   const { userIds, selectedUserIds } = req.body;
@@ -637,11 +654,15 @@ export const executeCarryForward = asyncHandler(async (req, res, next) => {
 
 // DELETE /api/v1/leave-balances/:userId
 export const deleteUserLeaveBalance = asyncHandler(async (req, res, next) => {
-  const companyId = req.companyId || req.user.companyId;
+  const targetUser = await User.findById(req.params.userId).select('_id companyId');
+  if (!targetUser) return next(new ApiError(404, 'Employee not found'));
+  assertSameTenant(req, targetUser.companyId);
+
+  const companyId = targetUser.companyId || resolveTenantId(req);
   const year = parseInt(req.query.year, 10) || new Date().getFullYear();
 
   const balance = await LeaveBalance.findOneAndDelete({
-    userId: req.params.userId,
+    user: req.params.userId,
     companyId,
     year,
   });

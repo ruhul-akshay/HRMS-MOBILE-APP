@@ -5,11 +5,11 @@ import {
   updateLeaveType,
   deleteLeaveType,
 } from '../controllers/leaveType.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 router.get('/', getLeaveTypes);
 router.post('/', authorize('admin', 'hr', 'super_admin'), createLeaveType);

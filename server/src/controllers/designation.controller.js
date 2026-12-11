@@ -3,6 +3,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { ROLES } from '../config/constants.js';
+import { resolveTenantId } from '../middleware/auth.js';
 
 const DEFAULT_DESIGNATIONS = [
   { title: 'Software Engineer', department: 'Engineering', level: 'Mid', applicableRoles: ['employee'] },
@@ -26,17 +27,11 @@ const DEFAULT_DESIGNATIONS = [
  * Get all designations for tenant (auto-seeds defaults if empty)
  */
 export const getDesignations = asyncHandler(async (req, res, next) => {
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const isSuperAdmin = req.user?.role === ROLES.SUPER_ADMIN;
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
-  // If no company context (e.g. Super Admin or preview), return existing or default designations
+  // Super Admin without ?companyId gets canonical defaults (never leaks another tenant's custom designations)
   if (!companyId) {
-    const existingGlobal = await Designation.find({ isActive: true }).sort({ title: 1 });
-    if (existingGlobal && existingGlobal.length > 0) {
-      return res.status(200).json(ApiResponse.success(existingGlobal, 'Designations fetched successfully'));
-    }
     return res.status(200).json(ApiResponse.success(DEFAULT_DESIGNATIONS, 'Default designations fetched'));
   }
 
@@ -70,10 +65,7 @@ export const getDesignations = asyncHandler(async (req, res, next) => {
  */
 export const createDesignation = asyncHandler(async (req, res, next) => {
   const { title, description, department, level, applicableRoles } = req.body;
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const companyId = resolveTenantId(req);
 
   if (!title || !title.trim()) {
     return next(new ApiError(400, 'Designation title is required'));
@@ -115,10 +107,7 @@ export const createDesignation = asyncHandler(async (req, res, next) => {
 export const updateDesignation = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
   const { title, description, department, level, applicableRoles, isActive } = req.body;
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const companyId = resolveTenantId(req);
 
   const designation = await Designation.findOne({ _id: id, companyId });
   if (!designation) {
@@ -153,10 +142,7 @@ export const updateDesignation = asyncHandler(async (req, res, next) => {
  */
 export const deleteDesignation = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const companyId = resolveTenantId(req);
 
   const designation = await Designation.findOneAndDelete({ _id: id, companyId });
   if (!designation) {

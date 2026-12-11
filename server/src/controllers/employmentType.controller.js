@@ -2,6 +2,8 @@ import EmploymentType from '../models/EmploymentType.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
+import { resolveTenantId } from '../middleware/auth.js';
+import { ROLES } from '../config/constants.js';
 
 const DEFAULT_EMPLOYMENT_TYPES = [
   { title: 'Full-Time', description: 'Standard permanent corporate employee with full company benefits', color: '#4F46E5' },
@@ -17,16 +19,10 @@ const DEFAULT_EMPLOYMENT_TYPES = [
  * Get all employment types for tenant (auto-seeds defaults if empty)
  */
 export const getEmploymentTypes = asyncHandler(async (req, res) => {
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const isSuperAdmin = req.user?.role === ROLES.SUPER_ADMIN;
+  const companyId = resolveTenantId(req, { required: !isSuperAdmin });
 
   if (!companyId) {
-    const existingGlobal = await EmploymentType.find({ isActive: true }).sort({ title: 1 });
-    if (existingGlobal && existingGlobal.length > 0) {
-      return res.status(200).json(ApiResponse.success(existingGlobal, 'Employment types fetched'));
-    }
     return res.status(200).json(ApiResponse.success(DEFAULT_EMPLOYMENT_TYPES, 'Default employment types fetched'));
   }
 
@@ -59,10 +55,7 @@ export const getEmploymentTypes = asyncHandler(async (req, res) => {
  */
 export const createEmploymentType = asyncHandler(async (req, res, next) => {
   const { title, description, color } = req.body;
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const companyId = resolveTenantId(req);
 
   if (!title || !title.trim()) {
     return next(new ApiError(400, 'Employment type title is required'));
@@ -101,10 +94,7 @@ export const createEmploymentType = asyncHandler(async (req, res, next) => {
 export const updateEmploymentType = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
   const { title, description, color, isActive } = req.body;
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const companyId = resolveTenantId(req);
 
   const type = await EmploymentType.findOne({ _id: id, companyId });
   if (!type) {
@@ -137,10 +127,7 @@ export const updateEmploymentType = asyncHandler(async (req, res, next) => {
  */
 export const deleteEmploymentType = asyncHandler(async (req, res, next) => {
   const { id } = req.params;
-  let companyId = req.companyId;
-  if (!companyId && req.user?.companyId) {
-    companyId = req.user.companyId?._id || req.user.companyId;
-  }
+  const companyId = resolveTenantId(req);
 
   const type = await EmploymentType.findOneAndDelete({ _id: id, companyId });
   if (!type) {

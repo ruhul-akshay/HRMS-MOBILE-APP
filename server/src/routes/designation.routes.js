@@ -5,13 +5,13 @@ import {
   updateDesignation,
   deleteDesignation,
 } from '../controllers/designation.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 import { ROLES } from '../config/constants.js';
 
 const router = Router();
 
 // Protect all designation routes
-router.use(protect);
+router.use(protect, requireTenant);
 
 // Read designations (available for all authenticated organization members so dropdowns work)
 router.get('/', getDesignations);

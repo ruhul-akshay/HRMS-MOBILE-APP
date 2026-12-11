@@ -107,26 +107,26 @@ export default function AdminLayout() {
       />
 
       {/* Hidden sub-screens pushed onto stack */}
-      <Tabs.Screen name="add-employee" options={{ href: null }} />
-      <Tabs.Screen name="employees" options={{ href: null }} />
-      <Tabs.Screen name="admin-leaves" options={{ href: null }} />
-      <Tabs.Screen name="admin-attendance" options={{ href: null }} />
-      <Tabs.Screen name="payroll" options={{ href: null }} />
-      <Tabs.Screen name="employee/[id]" options={{ href: null }} />
-      <Tabs.Screen name="departments" options={{ href: null }} />
-      <Tabs.Screen name="holidays" options={{ href: null }} />
-      <Tabs.Screen name="announcements" options={{ href: null }} />
-      <Tabs.Screen name="reports" options={{ href: null }} />
-      <Tabs.Screen name="admin-profile" options={{ href: null }} />
-      <Tabs.Screen name="subscription" options={{ href: null }} />
-      <Tabs.Screen name="roles-permissions" options={{ href: null }} />
-      <Tabs.Screen name="attendance-rules" options={{ href: null }} />
-      <Tabs.Screen name="government-policies" options={{ href: null }} />
-      <Tabs.Screen name="admin-helpdesk" options={{ href: null }} />
-      <Tabs.Screen name="ticket/[id]" options={{ href: null }} />
-      <Tabs.Screen name="features" options={{ href: null }} />
-      <Tabs.Screen name="audit-logs" options={{ href: null }} />
-      <Tabs.Screen name="designations" options={{ href: null }} />
+      <Tabs.Screen name="add-employee" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="employees" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="admin-leaves" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="admin-attendance" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="payroll" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="employee/[id]" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="departments" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="holidays" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="announcements" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="reports" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="admin-profile" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="subscription" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="roles-permissions" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="attendance-rules" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="government-policies" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="admin-helpdesk" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="ticket/[id]" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="features" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="audit-logs" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
+      <Tabs.Screen name="designations" options={{ tabBarItemStyle: { display: 'none' }, tabBarButton: () => null }} />
     </Tabs>
   );
 }

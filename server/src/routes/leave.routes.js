@@ -1,12 +1,12 @@
 import express from 'express';
 import { applyLeave, getMyLeaves, getAllLeaves, approveLeave, rejectLeave, cancelLeave, getLeaveBalance } from '../controllers/leave.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { applyLeaveSchema, approveRejectSchema, querySchema } from '../validators/leave.validator.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 router.post('/apply', validate(applyLeaveSchema), applyLeave);
 router.post('/', validate(applyLeaveSchema), applyLeave);

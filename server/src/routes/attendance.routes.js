@@ -13,7 +13,7 @@ import {
   updateEmployeeSchedule,
   getWorkModeOverview,
 } from '../controllers/attendance.controller.js';
-import { protect, authorize } from '../middleware/auth.js';
+import { protect, authorize, requireTenant } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import {
   checkInSchema,
@@ -24,7 +24,7 @@ import {
 
 const router = express.Router();
 
-router.use(protect);
+router.use(protect, requireTenant);
 
 router.get('/config', getAttendanceConfig);
 router.put('/config', authorize('admin', 'hr', 'super_admin'), validate(attendanceConfigSchema), updateAttendanceConfig);

@@ -125,11 +125,18 @@ export const AdminLeavesApprovalsPage: React.FC = () => {
       );
     } else if (reviewItem?.type === 'regularization') {
       try {
-        await adminRegularizationService.updateStatus(id, { status: nextStatus, adminRemarks: remarks });
-      } catch (_) {}
-      setRegularizations((prev) =>
-        prev.map((r) => ((r._id === id || r.id === id) ? { ...r, status: nextStatus } : r))
-      );
+        const res = await adminRegularizationService.updateStatus(id, { status: 'approved', adminRemarks: remarks });
+        if (res?.data) {
+          setRegularizations((prev) => prev.map((r) => ((r._id === id || r.id === id) ? res.data : r)));
+        } else {
+          setRegularizations((prev) =>
+            prev.map((r) => ((r._id === id || r.id === id) ? { ...r, status: nextStatus } : r))
+          );
+        }
+      } catch (err: any) {
+        toastError(err?.response?.data?.message || 'Failed to approve regularization');
+        return;
+      }
     } else if (reviewItem?.type === 'allowance') {
       setAllowances((prev) =>
         prev.map((a) => ((a._id === id || a.id === id) ? { ...a, status: nextStatus } : a))

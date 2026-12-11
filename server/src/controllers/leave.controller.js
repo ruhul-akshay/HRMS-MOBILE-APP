@@ -7,7 +7,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { calculateWorkDays, getPaginationParams, formatDate } from '../utils/helpers.js';
 import { DEFAULT_LEAVE_BALANCE, LEAVE_STATUS, NOTIFICATION_TYPES, ATTENDANCE_STATUS, WORK_MODES, ROLES } from '../config/constants.js';
-import { getTenantFilter } from '../middleware/auth.js';
+import { getTenantFilter, assertSameTenant, extractCompanyId } from '../middleware/auth.js';
 
 export const applyLeave = asyncHandler(async (req, res, next) => {
   const { leaveType, startDate, endDate, reason, isHalfDay, halfDayType, workHandover, contactDuringLeave, attachment, attachments } = req.body;
@@ -15,7 +15,8 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
   
   if (calculatedDays <= 0) return next(new ApiError(400, 'Invalid date range or no working days'));
   
-  const companyId = req.companyId || req.user.companyId;
+  const companyId = extractCompanyId(req.companyId || req.user.companyId);
+  if (!companyId) return next(new ApiError(403, 'Organization context required to apply for leave'));
   const isWFH = leaveType === 'wfh';
 
   const leave = await Leave.create({
@@ -123,7 +124,7 @@ export const getAllLeaves = asyncHandler(async (req, res) => {
 
   // Team scope filter for Managers
   if (req.query.scope === 'team' || (req.user.role === 'manager' && !req.query.scope)) {
-    const directReports = await User.find({ reportingManager: req.user._id, isActive: true }).select('_id');
+    const directReports = await User.find({ ...tenantFilter, reportingManager: req.user._id, isActive: true }).select('_id');
     let teamIds = directReports.map(u => u._id);
     if (teamIds.length === 0 && (req.user.role === 'manager' || req.user.email === 'user.manager@akshay.com')) {
       const fallbackReports = await User.find({
@@ -164,6 +165,8 @@ export const getAllLeaves = asyncHandler(async (req, res) => {
 export const approveLeave = asyncHandler(async (req, res, next) => {
   const leave = await Leave.findById(req.params.id).populate('user');
   if (!leave) return next(new ApiError(404, 'Request not found'));
+
+  assertSameTenant(req, leave.companyId, 'Access denied: Cannot approve leave from another organization');
 
   const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
   const isAdmin = req.user.role === ROLES.ADMIN;
@@ -309,6 +312,8 @@ export const rejectLeave = asyncHandler(async (req, res, next) => {
   const leave = await Leave.findById(req.params.id).populate('user');
   if (!leave) return next(new ApiError(404, 'Request not found'));
 
+  assertSameTenant(req, leave.companyId, 'Access denied: Cannot reject leave from another organization');
+
   const approverName = `${req.user.firstName || ''} ${req.user.lastName || ''}`.trim() || req.user.email;
   const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
   const isAdmin = req.user.role === ROLES.ADMIN;
@@ -366,12 +371,7 @@ export const getLeaveBalances = asyncHandler(async (req, res) => {
   const targetUser = await User.findById(userId);
   if (!targetUser) return res.status(404).json(ApiResponse.error('User not found'));
 
-  const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  if (!isSuperAdmin && targetUser.companyId && req.companyId) {
-    if (targetUser.companyId.toString() !== req.companyId.toString()) {
-      return res.status(403).json(ApiResponse.error('Access denied: User belongs to another organization'));
-    }
-  }
+  assertSameTenant(req, targetUser.companyId, 'Access denied: User belongs to another organization');
 
   const currentYear = parseInt(req.query.year, 10) || new Date().getFullYear();
   const { computeDynamicEmployeeBalances } = await import('./leaveBalance.controller.js');
@@ -384,10 +384,12 @@ export const cancelLeave = asyncHandler(async (req, res, next) => {
   const leave = await Leave.findById(req.params.id);
   if (!leave) return next(new ApiError(404, 'Leave request not found'));
 
+  assertSameTenant(req, leave.companyId, 'Access denied: Leave belongs to another organization');
+
   const isOwner = leave.user.toString() === req.user.id.toString();
   const isSuperAdmin = req.user.role === ROLES.SUPER_ADMIN;
-  const isManager = [ROLES.ADMIN, ROLES.HR].includes(req.user.role) && 
-                    leave.companyId?.toString() === req.companyId?.toString();
+  const isManager = [ROLES.ADMIN, ROLES.HR].includes(req.user.role) &&
+                    Boolean(req.companyId && leave.companyId && leave.companyId.toString() === req.companyId.toString());
 
   if (!isOwner && !isSuperAdmin && !isManager) {
     return next(new ApiError(403, 'Not authorized to cancel this leave request'));

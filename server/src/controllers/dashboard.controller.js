@@ -23,12 +23,7 @@ export const getAdminDashboard = asyncHandler(async (req, res) => {
     if (userCompany) {
       req.companyId = userCompany;
     } else {
-      const fallbackCompany = await Company.findOne();
-      if (fallbackCompany) {
-        req.companyId = fallbackCompany._id;
-      } else {
-        return res.status(403).json(ApiResponse.error('Organization context required for administrative dashboard'));
-      }
+      return res.status(403).json(ApiResponse.error('Organization context required for administrative dashboard'));
     }
   }
 

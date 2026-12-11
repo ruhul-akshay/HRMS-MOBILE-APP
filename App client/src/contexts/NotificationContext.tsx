@@ -17,10 +17,19 @@ interface NotificationContextType {
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const [unreadCount, setUnreadCount] = useState<number>(0);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+
+  const rawCompanyId = (user as any)?.companyId;
+  const currentCompanyId =
+    typeof rawCompanyId === 'string'
+      ? rawCompanyId
+      : rawCompanyId?._id
+      ? String(rawCompanyId._id)
+      : null;
+  const currentUserId = (user as any)?._id || (user as any)?.id || null;
 
   const fetchUnreadCount = useCallback(async () => {
     if (!isAuthenticated) {
@@ -33,10 +42,14 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         setUnreadCount(res.data.count || 0);
       }
     } catch (_) {}
-  }, [isAuthenticated]);
+  }, [isAuthenticated, currentUserId, currentCompanyId]);
 
   const refreshNotifications = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setNotifications([]);
+      setUnreadCount(0);
+      return;
+    }
     setLoading(true);
     try {
       const [allRes, countRes] = await Promise.all([
@@ -57,10 +70,12 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } finally {
       setLoading(false);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, currentUserId, currentCompanyId]);
 
   useEffect(() => {
     if (isAuthenticated) {
+      setNotifications([]);
+      setUnreadCount(0);
       refreshNotifications();
     } else {
       setNotifications([]);

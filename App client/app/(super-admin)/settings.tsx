@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '@/src/contexts/AuthContext';
 import { mobileFeatureService, MobileFeature } from '@/src/services/feature.service';
 import api from '@/src/services/api';
 import { ENDPOINTS } from '@/src/constants/api';
@@ -87,6 +88,14 @@ function SettingRow({ icon, iconColor, iconBg, label, sub, value, onToggle, righ
 export default function SuperAdminSettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { user, logout } = useAuth();
+
+  const handleLogout = () => {
+    Alert.alert('Sign Out', 'Are you sure you want to log out?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log Out', style: 'destructive', onPress: logout },
+    ]);
+  };
 
   // Tabs: 'general' vs 'features'
   const [activeTab, setActiveTab] = useState<'general' | 'features'>('general');
@@ -358,6 +367,20 @@ export default function SuperAdminSettingsScreen() {
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
+          {/* Account & Profile */}
+          <Text style={[styles.sectionTitle, { marginTop: 4 }]}>Account</Text>
+          <View style={styles.card}>
+            <SettingRow
+              icon="person-circle-outline"
+              iconColor={PURPLE}
+              iconBg={PURPLE_LIGHT}
+              label={`${user?.firstName || 'Super'} ${user?.lastName || 'Admin'}`.trim()}
+              sub={user?.email || 'View & edit your Super Admin profile'}
+              rightText="Profile"
+              onPress={() => router.navigate('/(super-admin)/profile' as any)}
+            />
+          </View>
+
           {/* Platform Controls */}
           <Text style={styles.sectionTitle}>Platform Controls</Text>
           <View style={styles.card}>
@@ -460,6 +483,15 @@ export default function SuperAdminSettingsScreen() {
             <Text style={styles.statusText}>All systems operational</Text>
             <Text style={styles.statusTime}>Live</Text>
           </View>
+
+          {/* Log Out Button */}
+          <Pressable
+            style={({ pressed }) => [styles.logoutBtn, pressed && { opacity: 0.85 }]}
+            onPress={handleLogout}
+          >
+            <Ionicons name="log-out-outline" size={20} color="#DC2626" />
+            <Text style={styles.logoutBtnText}>Log Out</Text>
+          </Pressable>
         </ScrollView>
       )}
 
@@ -765,6 +797,19 @@ const styles = StyleSheet.create({
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   statusText: { flex: 1, fontSize: 13, color: '#15803D', fontWeight: '600' },
   statusTime: { fontSize: 11, color: '#4ADE80' },
+  logoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 14,
+    paddingVertical: 14,
+    marginTop: 14,
+  },
+  logoutBtnText: { fontSize: 14.5, fontWeight: '700', color: '#DC2626' },
 
   // Features Tab Specific Styles
   featuresSummaryStrip: {
